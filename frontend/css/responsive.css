@@ -1,0 +1,26 @@
+/* ============================================================
+   BECON AI — Responsive breakpoints
+   ============================================================ */
+
+@media (max-width: 860px) {
+  .app-shell { padding: 0 var(--space-md) var(--space-2xl); }
+  .hero { padding: var(--space-xl) var(--space-md); }
+  .header-nav { display: none; }
+  .main-tabs { overflow-x: auto; }
+  .main-tab { white-space: nowrap; }
+}
+
+@media (max-width: 640px) {
+  .mode-btn span.label-full { display: none; }
+  .url-row { flex-direction: column; }
+  .feed-card__metrics { gap: var(--space-md); }
+  .stats-ticker { grid-template-columns: repeat(2, 1fr); }
+  .stamp { font-size: 2rem; padding: 4px 18px; }
+  .brand__tagline { display: none; }
+}
+
+@media (max-width: 480px) {
+  .filter-bar { flex-direction: column; }
+  .filter-bar select { width: 100%; }
+  .evidence-grid { grid-template-columns: 1fr; }
+}
