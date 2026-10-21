@@ -1,0 +1,6 @@
+{
+  "name": "Becon AI — Misinformation & Fake News Detector",
+  "description": "Intelligence against misinformation. Analyze text, images, and video for stylistic patterns of manipulation with explainable forensic dossiers.",
+  "permissions": [],
+  "capabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
