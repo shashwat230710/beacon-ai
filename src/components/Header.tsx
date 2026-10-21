@@ -72,7 +72,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavClick, onQuickSc
           className="btn btn--sm btn--primary"
           onClick={onQuickScan}
         >
-          ▶ New Scan
+          New Scan
         </button>
       </div>
     </header>
