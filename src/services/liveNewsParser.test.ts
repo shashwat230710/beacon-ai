@@ -5,6 +5,7 @@ import {
   decodeHtmlEntities,
   parseRssFeedXml,
 } from './liveNewsParser';
+import { extractApiErrorMessage } from './apiError';
 
 test('decodeHtmlEntities strips CDATA, double-encoded HTML tags, and smart quotes cleanly', () => {
   const raw =
@@ -72,4 +73,18 @@ test('buildLiveNewsDigest deduplicates, sorts newest first, and calibrates accre
   assert.equal(items[1].domain_verified, true);
   assert.equal(items[1].pre_scan_label, 'Real');
   assert.ok(items[1].pre_scan_risk_pct < items[0].pre_scan_risk_pct);
+});
+
+test('extractApiErrorMessage normalizes Vercel structured {code, message} objects into safe strings', () => {
+  assert.equal(
+    extractApiErrorMessage({ code: 'NOT_FOUND', message: 'The page could not be found.' }, 'Fallback'),
+    'The page could not be found.'
+  );
+  assert.equal(
+    extractApiErrorMessage({ error: { code: '500', message: 'Upstream timeout' } }, 'Fallback'),
+    'Upstream timeout'
+  );
+  assert.equal(extractApiErrorMessage({ code: 'NOT_FOUND' }, 'Live wire unavailable'), 'Live wire unavailable (NOT_FOUND)');
+  assert.equal(extractApiErrorMessage('Direct error text', 'Fallback'), 'Direct error text');
+  assert.equal(extractApiErrorMessage(null, 'Fallback'), 'Fallback');
 });

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { LiveNewsItem, LiveNewsResponse } from '../types';
+import { extractApiErrorMessage } from '../services/apiError';
 
 const POLL_INTERVAL_MS = 60_000;
 
@@ -36,15 +37,24 @@ export function useLiveNews(): UseLiveNewsState {
       const response = await fetch(force ? '/api/live-news?refresh=1' : '/api/live-news', {
         headers: { Accept: 'application/json' },
       });
-      const payload = (await response.json()) as LiveNewsResponse & { error?: string };
+      const payload = (await response.json().catch(() => ({}))) as Partial<LiveNewsResponse> & {
+        error?: unknown;
+      };
       if (!mountedRef.current) return;
 
       if (!response.ok || !Array.isArray(payload.items)) {
-        setError(payload.error || 'Live wire temporarily unavailable.');
+        setError(
+          extractApiErrorMessage(
+            payload.error,
+            `Live wire temporarily unavailable (${response.status}).`
+          )
+        );
       } else {
         setItems(payload.items);
-        setActiveSources(payload.active_sources || []);
-        setFetchedAt(payload.fetched_at || new Date().toISOString());
+        setActiveSources(Array.isArray(payload.active_sources) ? payload.active_sources : []);
+        setFetchedAt(
+          typeof payload.fetched_at === 'string' ? payload.fetched_at : new Date().toISOString()
+        );
         setError(null);
         setSecondsUntilNext(POLL_INTERVAL_MS / 1000);
       }

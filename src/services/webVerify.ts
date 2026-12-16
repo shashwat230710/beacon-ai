@@ -1,4 +1,5 @@
 import { ClaimType, WebVerificationResult } from '../types';
+import { extractApiErrorMessage } from './apiError';
 
 export async function runLiveWebVerification(params: {
   mediaType: ClaimType;
@@ -13,10 +14,12 @@ export async function runLiveWebVerification(params: {
     body: JSON.stringify(params),
   });
 
-  const data = await response.json().catch(() => ({}));
+  const data = (await response.json().catch(() => ({}))) as { error?: unknown };
   if (!response.ok) {
-    throw new Error(data.error || `Verification request failed (${response.status})`);
+    throw new Error(
+      extractApiErrorMessage(data.error, `Verification request failed (${response.status})`)
+    );
   }
 
-  return data as WebVerificationResult;
+  return data as unknown as WebVerificationResult;
 }
