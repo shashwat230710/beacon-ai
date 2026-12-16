@@ -1,49 +1,77 @@
 import React, { useState, useRef } from 'react';
-import { Header } from './components/Header';
-import { BreakingTicker } from './components/BreakingTicker';
+import { Header, AppTab } from './components/Header';
+import { LiveWireRibbon } from './components/LiveNewsBackdrop';
 import { Hero } from './components/Hero';
+import { ForensicShowcase } from './components/ForensicShowcase';
+import { ScrollProgressBar, RevealOnScroll } from './components/InteractiveEffects';
 import { AnalyzeTab } from './components/AnalyzeTab';
+import { StudyHubTab } from './components/StudyHubTab';
 import { CompareTab } from './components/CompareTab';
 import { BrowseViralTab } from './components/BrowseViralTab';
 import { BenchmarkTab } from './components/BenchmarkTab';
-import { DashboardTab } from './components/DashboardTab';
 import { Footer } from './components/Footer';
 import { PrivacyModal } from './components/PrivacyModal';
 import { INITIAL_FEED_ITEMS, MODEL_METADATA } from './data/seedData';
-import { ViralFeedItem, ClaimType } from './types';
+import { ViralFeedItem, ClaimType, LiveNewsItem } from './types';
+import { useLiveNews } from './hooks/useLiveNews';
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'analyze' | 'compare' | 'browse' | 'benchmarks' | 'dashboard'>('analyze');
+  const [activeTab, setActiveTab] = useState<AppTab>('analyze');
   const [feedItems, setFeedItems] = useState<ViralFeedItem[]>(INITIAL_FEED_ITEMS);
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
   const [injectedClaim, setInjectedClaim] = useState<string>('');
+  const [autoAnalyzeNonce, setAutoAnalyzeNonce] = useState<number>(0);
+  const [preferredAnalyzeMode, setPreferredAnalyzeMode] = useState<ClaimType>('text');
+  const [preferredStudyMedia, setPreferredStudyMedia] = useState<ClaimType>('text');
 
-  const tabsRef = useRef<HTMLElement>(null);
+  const liveNews = useLiveNews();
+  const mainRef = useRef<HTMLElement>(null);
 
-  const handleBeginAnalysis = () => {
-    setActiveTab('analyze');
-    setTimeout(() => {
-      tabsRef.current?.scrollIntoView({ behavior: 'smooth' });
+  const scrollToWorkspace = () => {
+    window.setTimeout(() => {
+      mainRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 50);
   };
 
-  const handleBenchmarkClick = () => {
-    setActiveTab('benchmarks');
-    setTimeout(() => {
-      tabsRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, 50);
+  const handleBeginAnalysis = () => {
+    setActiveTab('analyze');
+    scrollToWorkspace();
+  };
+
+  const handleOpenStudy = (mediaType: ClaimType = 'text') => {
+    setPreferredStudyMedia(mediaType);
+    setActiveTab('study');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleLoadClaimToAnalyze = (claim: string) => {
     setInjectedClaim(claim);
+    setPreferredAnalyzeMode('text');
+    setAutoAnalyzeNonce((n) => n + 1);
     setActiveTab('analyze');
-    setTimeout(() => {
-      tabsRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, 50);
+    scrollToWorkspace();
+  };
+
+  const handleInspectLiveStory = (story: LiveNewsItem) => {
+    const excerpt =
+      story.summary && story.summary !== story.title
+        ? `${story.title}. ${story.summary} (Source: ${story.source})`
+        : `${story.title} (Source: ${story.source})`;
+    setInjectedClaim(excerpt);
+    setPreferredAnalyzeMode('text');
+    setAutoAnalyzeNonce((n) => n + 1);
+    setActiveTab('analyze');
+    scrollToWorkspace();
+  };
+
+  const handleTryAnalyzeMode = (mode: ClaimType) => {
+    setPreferredAnalyzeMode(mode);
+    setActiveTab('analyze');
+    scrollToWorkspace();
   };
 
   const handleRefreshFeed = async () => {
-    await new Promise((resolve) => setTimeout(resolve, 800));
+    await liveNews.refreshNow();
     setFeedItems((prev) =>
       prev.map((item) => ({
         ...item,
@@ -68,105 +96,123 @@ export const App: React.FC = () => {
       });
       localStorage.setItem('becon_feedback', JSON.stringify(existing));
     } catch {
-      // Ignored if local storage restricted
+      // Ignore storage quota errors
     }
   };
 
   return (
-    <>
-      <div className="grain-overlay" aria-hidden="true" />
+    <div className="min-h-screen bg-[#0b1120] text-slate-50">
+      <ScrollProgressBar />
 
-      <div className="app-shell">
-        <Header
-          activeTab={activeTab}
-          onNavClick={(tab) => setActiveTab(tab)}
-          onQuickScan={handleBeginAnalysis}
-        />
+      <Header
+        activeTab={activeTab}
+        onNavClick={(tab) => {
+          setActiveTab(tab);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onQuickScan={handleBeginAnalysis}
+      />
 
-        <BreakingTicker />
+      <LiveWireRibbon
+        items={liveNews.items}
+        loading={liveNews.loading}
+        refreshing={liveNews.refreshing}
+        autoUpdate={liveNews.autoUpdate}
+        secondsUntilNext={liveNews.secondsUntilNext}
+        error={liveNews.error}
+        onToggleAutoUpdate={liveNews.toggleAutoUpdate}
+        onRefreshNow={() => void liveNews.refreshNow()}
+        onInspectItem={handleInspectLiveStory}
+      />
 
+      {activeTab === 'analyze' && (
         <Hero
           onBeginClick={handleBeginAnalysis}
-          onBenchmarkClick={handleBenchmarkClick}
+          onStudyClick={() => handleOpenStudy('text')}
+          onOpenLiveWire={() => {
+            setActiveTab('browse');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onInspectLiveStory={handleInspectLiveStory}
+          liveItems={liveNews.items}
+          activeSources={liveNews.activeSources}
+          fetchedAt={liveNews.fetchedAt}
+          loading={liveNews.loading}
+          refreshing={liveNews.refreshing}
+          autoUpdate={liveNews.autoUpdate}
+          secondsUntilNext={liveNews.secondsUntilNext}
+          error={liveNews.error}
+          onToggleAutoUpdate={liveNews.toggleAutoUpdate}
+          onRefreshNow={() => void liveNews.refreshNow()}
         />
+      )}
 
-        <nav ref={tabsRef} className="main-tabs">
-          <button
-            type="button"
-            className={`main-tab ${activeTab === 'analyze' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('analyze')}
-          >
-            Analyze Engine
-          </button>
-          <button
-            type="button"
-            className={`main-tab ${activeTab === 'compare' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('compare')}
-          >
-            Differential Compare
-          </button>
-          <button
-            type="button"
-            className={`main-tab ${activeTab === 'browse' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('browse')}
-          >
-            Viral Threat Feed
-          </button>
-          <button
-            type="button"
-            className={`main-tab ${activeTab === 'benchmarks' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('benchmarks')}
-          >
-            Multi-Dataset Benchmarks
-          </button>
-          <button
-            type="button"
-            className={`main-tab ${activeTab === 'dashboard' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('dashboard')}
-          >
-            System Architecture
-          </button>
-        </nav>
-
+      <div className="mx-auto max-w-[1220px] px-6">
         {activeTab === 'analyze' && (
-          <AnalyzeTab
-            initialText={injectedClaim}
-            onRecordFeedback={handleRecordFeedback}
-          />
+          <ForensicShowcase onSelectModality={handleTryAnalyzeMode} />
         )}
 
-        {activeTab === 'compare' && (
-          <CompareTab />
-        )}
+        <main ref={mainRef}>
+          {activeTab === 'analyze' && (
+            <RevealOnScroll>
+              <AnalyzeTab
+                initialText={injectedClaim}
+                initialMode={preferredAnalyzeMode}
+                autoAnalyzeNonce={autoAnalyzeNonce}
+                onOpenStudyGuide={handleOpenStudy}
+                onRecordFeedback={handleRecordFeedback}
+              />
+            </RevealOnScroll>
+          )}
 
-        {activeTab === 'browse' && (
-          <BrowseViralTab
-            items={feedItems}
-            onRefreshFeed={handleRefreshFeed}
-          />
-        )}
+          {activeTab === 'study' && (
+            <StudyHubTab
+              initialMediaType={preferredStudyMedia}
+              onTryAnalyzeMode={handleTryAnalyzeMode}
+            />
+          )}
 
-        {activeTab === 'benchmarks' && (
-          <BenchmarkTab
-            onLoadClaimToAnalyze={handleLoadClaimToAnalyze}
-          />
-        )}
+          {activeTab === 'compare' && <CompareTab />}
 
-        {activeTab === 'dashboard' && (
-          <DashboardTab metadata={MODEL_METADATA} />
-        )}
+          {activeTab === 'browse' && (
+            <BrowseViralTab
+              items={feedItems}
+              liveNewsItems={liveNews.items}
+              liveActiveSources={liveNews.activeSources}
+              liveFetchedAt={liveNews.fetchedAt}
+              liveLoading={liveNews.loading}
+              liveAutoUpdate={liveNews.autoUpdate}
+              liveSecondsUntilNext={liveNews.secondsUntilNext}
+              onToggleLiveAutoUpdate={liveNews.toggleAutoUpdate}
+              onRefreshFeed={handleRefreshFeed}
+              onLoadClaimToAnalyze={handleLoadClaimToAnalyze}
+              onInspectLiveStory={handleInspectLiveStory}
+            />
+          )}
 
-        <Footer
-          onOpenPrivacy={() => setIsPrivacyOpen(true)}
-          onOpenDashboard={() => setActiveTab('dashboard')}
-        />
-
-        <PrivacyModal
-          isOpen={isPrivacyOpen}
-          onClose={() => setIsPrivacyOpen(false)}
-        />
+          {activeTab === 'benchmarks' && (
+            <BenchmarkTab
+              metadata={MODEL_METADATA}
+              onLoadClaimToAnalyze={handleLoadClaimToAnalyze}
+            />
+          )}
+        </main>
       </div>
-    </>
+
+      <Footer
+        onOpenPrivacy={() => setIsPrivacyOpen(true)}
+        onOpenBenchmarks={() => {
+          setActiveTab('benchmarks');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenStudy={() => {
+          setActiveTab('study');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      />
+
+      <PrivacyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+    </div>
   );
 };
 

@@ -1,4 +1,6 @@
-export type ClaimType = 'text' | 'image' | 'video' | 'url';
+export type ClaimType = 'text' | 'image' | 'video' | 'audio' | 'url';
+
+export type VerdictLabel = 'Fake' | 'Misleading' | 'Real';
 
 export type Severity = 'high' | 'medium' | 'low' | 'unverified';
 
@@ -57,6 +59,29 @@ export interface TextStats {
   uppercase_word_ratio_pct: number;
 }
 
+export interface StylometricProfile {
+  lexical_entropy: number;       // Shannon entropy in bits (typical journalism: 4.5-6.5)
+  type_token_ratio: number;      // Unique words / total words (0-1)
+  readability_grade: number;     // Flesch-Kincaid grade estimate
+  absolutist_count: number;      // "always", "never", "100%", "all", "instantly"
+  hedging_count: number;         // "preliminary", "estimated", "according to", "may"
+  numeric_specificity: number;   // Count of concrete figures/dates/percentages
+}
+
+export interface SubModelScore {
+  name: string;
+  weight: number;
+  fake_probability: number; // 0-100
+  summary: string;
+}
+
+export interface PropagandaTechnique {
+  technique: string;
+  severity: 'high' | 'medium' | 'credible';
+  matches: string[];
+  explanation: string;
+}
+
 export interface SuspiciousPhrase {
   phrase: string;
   category: string;
@@ -65,12 +90,16 @@ export interface SuspiciousPhrase {
 export interface FeatureContribution {
   term: string;
   contribution: number; // positive = pushes to Fake, negative = pushes to Real
+  type?: 'unigram' | 'bigram';
 }
 
 export interface FrameAnalysisItem {
   timestamp: string;
   score: number;
-  label: string;
+  ela_score: number;
+  temporal_delta: number;
+  sharpness_index: number;
+  label: VerdictLabel;
   thumbnail_base64: string;
 }
 
@@ -78,25 +107,99 @@ export interface MultiSignalScores {
   lexicalSensationalism: number;   // 0-100 (Higher = more sensational)
   sourceAttribution: number;       // 0-100 (Higher = more credible, named sources)
   syntacticSobriety: number;       // 0-100 (Higher = more measured, professional grammar)
-  facticityConsistency: number;   // 0-100 (Higher = more consistent with fact wire)
+  facticityConsistency: number;    // 0-100 (Higher = more consistent with verified wire reporting)
 }
 
 export interface TextAnnotationSpan {
   text: string;
   start: number;
   end: number;
-  type: 'sensational' | 'authority' | 'emotional' | 'credible_attribution';
+  type: 'sensational' | 'authority' | 'emotional' | 'conspiracy' | 'absolutist' | 'credible_attribution';
   label: string;
   description: string;
 }
 
+export interface ImageExifInfo {
+  has_exif: boolean;
+  software_marker: string | null;
+  camera_marker: string | null;
+  has_c2pa_signature: boolean;
+  is_ai_generator_tagged: boolean;
+  notes: string;
+}
+
+export interface ImageForensicMetrics {
+  ela_score: number;           // 0-100
+  noise_variance_score: number; // 0-100 (Laplacian PRNU residual inconsistency)
+  chromatic_score: number;     // 0-100 (R-G / B-G edge dispersion mismatch)
+  blockiness_score: number;    // 0-100 (8x8 JPEG double-compression grid anomaly)
+  exif_risk_score: number;     // 0-100
+  hotspot_quadrant: string;    // e.g., "Top-Right", "Center", "Uniform"
+}
+
+export interface AudioForensicMetrics {
+  duration_seconds: number;
+  sample_rate: number;
+  channels: number;
+  spectral_flatness_score: number;   // 0-100 (higher = unusually synthetic/smooth spectrum)
+  silence_floor_uniformity: number;  // 0-100 (digital zero-noise floor suggests TTS/splicing)
+  splice_discontinuity_score: number;// 0-100 (abrupt RMS / ZCR jumps)
+  clipping_ratio_pct: number;
+  waveform_peaks: number[];          // Normalized 0..1 array for waveform visualization
+  anomaly_segments: Array<{ timestamp: string; reason: string; severity: 'high' | 'medium' }>;
+}
+
+export interface UrlForensicMetrics {
+  hostname: string;
+  protocol: string;
+  tld_risk: 'low' | 'elevated' | 'high';
+  typosquat_target: string | null;
+  is_accredited_domain: boolean;
+  domain_category: 'Accredited Wire / Institutional' | 'Satire / Known Parody' | 'Flagged Clickbait / Lookalike' | 'Unclassified Independent Domain';
+  slug_sensationalism: number; // 0-100
+  risk_factors: string[];
+  credibility_factors: string[];
+}
+
+export interface VerificationResourceLink {
+  name: string;
+  category: 'Fact-Check Registry' | 'OSINT Tool' | 'Provenance Standard' | 'Academic Reference';
+  description: string;
+  url: string;
+}
+
+export interface DeepStudyReport {
+  media_type: ClaimType;
+  headline_takeaway: string;
+  forensic_mechanism: string;
+  common_deception_vectors: string[];
+  authenticity_markers: string[];
+  verification_checklist: Array<{
+    id: string;
+    step: string;
+    detail: string;
+  }>;
+  resources: VerificationResourceLink[];
+}
+
+export interface WebVerificationResult {
+  summary: string;
+  assessment: string;
+  sources: Array<{ title: string; url: string }>;
+  verified_at: string;
+}
+
 export interface AnalysisResult {
-  label: 'Fake' | 'Real';
+  media_type: ClaimType;
+  label: VerdictLabel;
   confidence: number;
   probability_fake: number;
   probability_real: number;
   suspicious_phrases: SuspiciousPhrase[];
   text_stats: TextStats;
+  stylometrics?: StylometricProfile;
+  sub_models?: SubModelScore[];
+  propaganda_techniques?: PropagandaTechnique[];
   explanation: string;
   top_features: FeatureContribution[];
   processing_time_ms: number;
@@ -106,6 +209,9 @@ export interface AnalysisResult {
   multi_signal?: MultiSignalScores;
   annotated_spans?: TextAnnotationSpan[];
 
+  // Deep Study & Resources tailored to this analysis
+  deep_study: DeepStudyReport;
+
   // URL extraction info
   extraction?: {
     title?: string;
@@ -113,6 +219,7 @@ export interface AnalysisResult {
     published?: string;
     source_domain?: string;
   };
+  url_forensics?: UrlForensicMetrics;
 
   // Image specific
   visual_score?: number;
@@ -122,6 +229,8 @@ export interface AnalysisResult {
   ocr_available?: boolean;
   forensic_findings?: string[];
   heatmap_base64?: string;
+  image_metrics?: ImageForensicMetrics;
+  image_exif?: ImageExifInfo;
   image_metadata?: {
     width: number;
     height: number;
@@ -136,6 +245,8 @@ export interface AnalysisResult {
     frames: FrameAnalysisItem[];
     avg_score: number;
     max_score: number;
+    temporal_instability_score: number;
+    avg_sharpness_variance: number;
   };
   audio_analysis?: {
     has_speech: boolean;
@@ -147,7 +258,7 @@ export interface AnalysisResult {
   };
   fusion_weights?: {
     frame: number;
-    audio: number;
+    temporal: number;
     meta: number;
   };
   video_metadata?: {
@@ -155,6 +266,9 @@ export interface AnalysisResult {
     width: number;
     height: number;
   };
+
+  // Audio specific
+  audio_forensics?: AudioForensicMetrics;
 }
 
 export interface FeedStats {
@@ -181,3 +295,24 @@ export interface FeedbackSubmission {
   predicted_label: string;
   notes: string;
 }
+
+export interface LiveNewsItem {
+  id: string;
+  title: string;
+  summary: string;
+  link: string;
+  source: string;
+  source_category: 'Global Wire' | 'Public Media' | 'Fact-Check Desk' | 'World Desk';
+  published_at: string;
+  pre_scan_label: VerdictLabel;
+  pre_scan_risk_pct: number;
+  domain_verified: boolean;
+}
+
+export interface LiveNewsResponse {
+  items: LiveNewsItem[];
+  fetched_at: string;
+  active_sources: string[];
+  cached: boolean;
+}
+

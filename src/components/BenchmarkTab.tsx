@@ -1,198 +1,284 @@
 import React, { useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { BENCHMARK_DATASETS, BenchmarkDatasetInfo } from '../data/multiDatasets';
+import { ModelMetadata } from '../types';
+import { RevealOnScroll, SpotlightCard } from './InteractiveEffects';
 
 interface BenchmarkTabProps {
+  metadata: ModelMetadata;
   onLoadClaimToAnalyze: (text: string) => void;
 }
 
-export const BenchmarkTab: React.FC<BenchmarkTabProps> = ({ onLoadClaimToAnalyze }) => {
+export const BenchmarkTab: React.FC<BenchmarkTabProps> = ({
+  metadata,
+  onLoadClaimToAnalyze,
+}) => {
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>('isot');
 
   const activeDataset: BenchmarkDatasetInfo =
     BENCHMARK_DATASETS.find((d) => d.id === selectedDatasetId) || BENCHMARK_DATASETS[0];
 
   const { metrics, confusionMatrix } = activeDataset;
-  const totalEvaluated = confusionMatrix.tp + confusionMatrix.fp + confusionMatrix.tn + confusionMatrix.fn;
+  const totalEvaluated =
+    confusionMatrix.tp + confusionMatrix.fp + confusionMatrix.tn + confusionMatrix.fn;
 
   return (
-    <div className="tab-panel is-active">
-      {/* Header Overview */}
-      <div className="card" style={{ marginBottom: '20px' }}>
-        <div className="section-title">Academic Corpus & Multi-Dataset Evaluation Suite</div>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', margin: '0 0 16px', lineHeight: 1.6 }}>
-          To guard against single-domain bias, Becon AI synthesizes evaluation signals across four independent benchmark corpora: news wire integrity (ISOT), political claims verification (LIAR), public health epidemiology (CoAID), and headline sensationalism (Webis).
-        </p>
+    <div className="fade-in-panel space-y-10 py-8">
+      {/* Header */}
+      <RevealOnScroll>
+        <section className="border-b border-slate-800 pb-6">
+          <p className="font-mono-tabular text-xs font-medium text-sky-400">
+            Empirical Evaluation &amp; ML Methodology
+          </p>
+          <h2 className="font-editorial mt-1 text-3xl font-bold text-slate-50">
+            Multi-Dataset Benchmarks &amp; Ensemble Architecture
+          </h2>
+          <p className="mt-2 max-w-[70ch] text-sm leading-relaxed text-slate-300">
+            To prevent single-corpus overfitting, Becon AI calibrates its linguistic ensemble across four independent academic datasets covering wire journalism (ISOT), political fact-checks (LIAR), public health claims (CoAID), and headline clickbait (Webis).
+          </p>
+        </section>
+      </RevealOnScroll>
 
-        {/* Dataset Tabs */}
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', borderBottom: '1px solid var(--border-default)', paddingBottom: '12px' }}>
-          {BENCHMARK_DATASETS.map((dataset) => (
-            <button
-              key={dataset.id}
-              type="button"
-              className={`btn btn--sm ${selectedDatasetId === dataset.id ? 'btn--primary' : 'btn--ghost'}`}
-              onClick={() => setSelectedDatasetId(dataset.id)}
-            >
-              {dataset.name} ({dataset.sampleCount.toLocaleString()} items)
-            </button>
-          ))}
-        </div>
+      {/* Dataset Selector & Summary */}
+      <RevealOnScroll delayMs={60}>
+        <section className="rounded-xl border border-slate-800 bg-[#111827] p-6">
+          <div
+            role="tablist"
+            aria-label="Benchmark corpora"
+            className="flex flex-wrap gap-1.5 border-b border-slate-800 pb-4"
+          >
+            {BENCHMARK_DATASETS.map((dataset) => {
+              const active = selectedDatasetId === dataset.id;
+              return (
+                <button
+                  key={dataset.id}
+                  role="tab"
+                  type="button"
+                  aria-selected={active}
+                  onClick={() => setSelectedDatasetId(dataset.id)}
+                  className={`min-h-[38px] whitespace-nowrap rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
+                      : 'border-slate-700 bg-[#0d1526] text-slate-300 hover:border-slate-500 hover:text-white'
+                  }`}
+                >
+                  {dataset.name} ({dataset.sampleCount.toLocaleString()})
+                </button>
+              );
+            })}
+          </div>
 
-        {/* Selected Dataset Detail */}
-        <div style={{ marginTop: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px' }}>
+          <div className="mt-5 flex flex-wrap items-baseline justify-between gap-4">
             <div>
-              <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '1.25rem', color: 'var(--text-bright)', margin: '0 0 4px' }}>
+              <h3 className="font-editorial text-2xl font-bold text-slate-50">
                 {activeDataset.name}
               </h3>
-              <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                Origin: {activeDataset.origin} · Domain: {activeDataset.focusDomain}
-              </div>
+              <p className="mt-1 font-mono-tabular text-xs text-slate-400">
+                {activeDataset.origin} · {activeDataset.focusDomain}
+              </p>
             </div>
-            <span className="verdict-badge verdict-badge--real" style={{ fontSize: '0.75rem' }}>
-              Holdout Accuracy: {(metrics.accuracy * 100).toFixed(1)}%
-            </span>
+            <p className="font-mono-tabular text-sm font-semibold text-emerald-400">
+              Holdout Accuracy {(metrics.accuracy * 100).toFixed(1)}%
+            </p>
           </div>
 
-          <p style={{ color: 'var(--text-primary)', fontSize: '0.88rem', margin: '12px 0 0', lineHeight: 1.6 }}>
+          <p className="mt-3 max-w-[72ch] text-sm leading-relaxed text-slate-300">
             {activeDataset.description}
           </p>
-        </div>
-      </div>
 
-      {/* Metrics & Confusion Matrix Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px', marginBottom: '20px' }}>
-        {/* Core Statistical Metrics */}
-        <div className="card">
-          <div className="section-title">Model Performance Metrics</div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '12px' }}>
-            <div className="model-fact">
-              <div className="model-fact__label">Accuracy</div>
-              <div className="model-fact__value">{(metrics.accuracy * 100).toFixed(1)}%</div>
-            </div>
-            <div className="model-fact">
-              <div className="model-fact__label">Precision</div>
-              <div className="model-fact__value">{(metrics.precision * 100).toFixed(1)}%</div>
-            </div>
-            <div className="model-fact">
-              <div className="model-fact__label">Recall (Sensitivity)</div>
-              <div className="model-fact__value">{(metrics.recall * 100).toFixed(1)}%</div>
-            </div>
-            <div className="model-fact">
-              <div className="model-fact__label">F1-Score</div>
-              <div className="model-fact__value">{metrics.f1Score.toFixed(3)}</div>
-            </div>
-          </div>
-
-          <div style={{ marginTop: '16px', background: 'var(--bg-input)', padding: '10px 14px', borderRadius: 'var(--radius-sm)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-              Area Under ROC Curve (AUC-ROC)
-            </span>
-            <strong style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-teal-bright)' }}>
-              {metrics.aucRoc.toFixed(3)}
-            </strong>
-          </div>
-        </div>
-
-        {/* Confusion Matrix Visualization */}
-        <div className="card">
-          <div className="section-title">Holdout Confusion Matrix ({totalEvaluated.toLocaleString()} Samples)</div>
-          <div style={{ marginTop: '12px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr 1fr', gap: '8px', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.75rem' }}>
-              <div />
-              <div style={{ color: 'var(--text-muted)' }}>PRED: FAKE</div>
-              <div style={{ color: 'var(--text-muted)' }}>PRED: REAL</div>
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', color: 'var(--text-muted)', paddingRight: '6px' }}>
-                ACTUAL FAKE
-              </div>
-              <div style={{ background: 'var(--verdict-fake-bg)', border: '1px solid var(--accent-red)', padding: '12px', borderRadius: 'var(--radius-sm)' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--accent-red-bright)' }}>
-                  {confusionMatrix.tp.toLocaleString()}
-                </div>
-                <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                  True Positive ({((confusionMatrix.tp / totalEvaluated) * 100).toFixed(1)}%)
-                </div>
-              </div>
-              <div style={{ background: 'var(--bg-input)', border: '1px solid var(--border-default)', padding: '12px', borderRadius: 'var(--radius-sm)' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-                  {confusionMatrix.fn.toLocaleString()}
-                </div>
-                <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                  False Negative (Type II)
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', color: 'var(--text-muted)', paddingRight: '6px' }}>
-                ACTUAL REAL
-              </div>
-              <div style={{ background: 'var(--bg-input)', border: '1px solid var(--border-default)', padding: '12px', borderRadius: 'var(--radius-sm)' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-                  {confusionMatrix.fp.toLocaleString()}
-                </div>
-                <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                  False Positive (Type I)
-                </div>
-              </div>
-              <div style={{ background: 'var(--verdict-real-bg)', border: '1px solid var(--accent-teal)', padding: '12px', borderRadius: 'var(--radius-sm)' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--accent-teal-bright)' }}>
-                  {confusionMatrix.tn.toLocaleString()}
-                </div>
-                <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                  True Negative ({((confusionMatrix.tn / totalEvaluated) * 100).toFixed(1)}%)
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Interactive Sample Verification from Dataset */}
-      <div className="card">
-        <div className="section-title">Representative Ground-Truth Corpus Samples</div>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 14px' }}>
-          Click "Send to Analyze Tab" on any verified benchmark sample to inspect live model feature contributions and multi-signal metrics.
-        </p>
-
-        <div style={{ display: 'grid', gap: '12px' }}>
-          {activeDataset.sampleClaims.map((sample, idx) => (
-            <div
-              key={idx}
-              style={{
-                background: 'var(--bg-input)',
-                border: '1px solid var(--border-default)',
-                borderRadius: 'var(--radius-md)',
-                padding: '14px',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <span className={`verdict-badge verdict-badge--${sample.label.toLowerCase()}`}>
-                    Ground Truth: {sample.label}
-                  </span>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                    {sample.source}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn--sm btn--primary"
-                  onClick={() => onLoadClaimToAnalyze(sample.claim)}
-                >
-                  Inspect in Analyze Tab →
-                </button>
-              </div>
-
-              <p style={{ fontFamily: 'var(--font-typewriter)', fontSize: '0.88rem', color: 'var(--text-bright)', margin: '0 0 8px', lineHeight: 1.5 }}>
-                "{sample.claim}"
+          {/* Metrics + Confusion Matrix */}
+          <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="lg:col-span-5">
+              <p className="font-mono-tabular text-xs font-semibold text-slate-200">
+                Statistical Performance
               </p>
-
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontStyle: 'italic' }}>
-                Editorial annotation: {sample.explanation}
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <div className="rounded-lg border border-slate-800 bg-[#0d1526] p-3.5">
+                  <p className="font-mono-tabular text-[11px] text-slate-400">Accuracy</p>
+                  <p className="font-mono-tabular mt-1 text-xl font-bold text-sky-400">
+                    {(metrics.accuracy * 100).toFixed(1)}%
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-[#0d1526] p-3.5">
+                  <p className="font-mono-tabular text-[11px] text-slate-400">Precision</p>
+                  <p className="font-mono-tabular mt-1 text-xl font-bold text-violet-300">
+                    {(metrics.precision * 100).toFixed(1)}%
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-[#0d1526] p-3.5">
+                  <p className="font-mono-tabular text-[11px] text-slate-400">Recall</p>
+                  <p className="font-mono-tabular mt-1 text-xl font-bold text-amber-300">
+                    {(metrics.recall * 100).toFixed(1)}%
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-[#0d1526] p-3.5">
+                  <p className="font-mono-tabular text-[11px] text-slate-400">F1-Score</p>
+                  <p className="font-mono-tabular mt-1 text-xl font-bold text-emerald-400">
+                    {metrics.f1Score.toFixed(3)}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3 flex items-center justify-between rounded-lg border border-slate-800 bg-[#131d31] px-4 py-2.5 font-mono-tabular text-xs">
+                <span className="text-slate-300">Area Under ROC Curve (AUC-ROC)</span>
+                <strong className="text-emerald-400">{metrics.aucRoc.toFixed(3)}</strong>
               </div>
             </div>
-          ))}
-        </div>
-      </div>
+
+            <div className="lg:col-span-7">
+              <p className="font-mono-tabular text-xs font-semibold text-slate-200">
+                Holdout Confusion Matrix ({totalEvaluated.toLocaleString()} Samples)
+              </p>
+              <div className="mt-3 grid grid-cols-[90px_1fr_1fr] gap-2 text-center font-mono-tabular text-xs">
+                <div />
+                <div className="py-1 text-slate-400">Pred: Fake</div>
+                <div className="py-1 text-slate-400">Pred: Real</div>
+
+                <div className="flex items-center justify-end pr-2 text-slate-400">Actual Fake</div>
+                <div className="rounded-lg border border-rose-500/40 bg-rose-950/35 p-3.5">
+                  <p className="m-0 text-lg font-bold text-rose-400">
+                    {confusionMatrix.tp.toLocaleString()}
+                  </p>
+                  <p className="mt-0.5 mb-0 text-[11px] text-slate-300">
+                    True Positive ({((confusionMatrix.tp / totalEvaluated) * 100).toFixed(1)}%)
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-[#0d1526] p-3.5">
+                  <p className="m-0 text-lg font-bold text-slate-300">
+                    {confusionMatrix.fn.toLocaleString()}
+                  </p>
+                  <p className="mt-0.5 mb-0 text-[11px] text-slate-400">False Negative</p>
+                </div>
+
+                <div className="flex items-center justify-end pr-2 text-slate-400">Actual Real</div>
+                <div className="rounded-lg border border-slate-800 bg-[#0d1526] p-3.5">
+                  <p className="m-0 text-lg font-bold text-slate-300">
+                    {confusionMatrix.fp.toLocaleString()}
+                  </p>
+                  <p className="mt-0.5 mb-0 text-[11px] text-slate-400">False Positive</p>
+                </div>
+                <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/35 p-3.5">
+                  <p className="m-0 text-lg font-bold text-emerald-400">
+                    {confusionMatrix.tn.toLocaleString()}
+                  </p>
+                  <p className="mt-0.5 mb-0 text-[11px] text-slate-300">
+                    True Negative ({((confusionMatrix.tn / totalEvaluated) * 100).toFixed(1)}%)
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Representative Ground-Truth Corpus Samples */}
+          <div className="mt-8 border-t border-slate-800 pt-6">
+            <h4 className="font-editorial text-xl font-bold text-slate-50">
+              Representative Ground-Truth Samples
+            </h4>
+            <div className="mt-4 space-y-4">
+              {activeDataset.sampleClaims.map((sample, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-xl border border-slate-800 bg-[#0d1526] p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-mono-tabular text-xs">
+                      <span
+                        className={`font-semibold uppercase ${
+                          sample.label === 'Fake' ? 'text-rose-400' : 'text-emerald-400'
+                        }`}
+                      >
+                        Ground Truth: {sample.label}
+                      </span>
+                      <span aria-hidden="true" className="mx-2 text-slate-500">·</span>
+                      <span className="text-slate-400">{sample.source}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onLoadClaimToAnalyze(sample.claim)}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3 py-1 text-xs font-semibold text-white transition-all hover:from-blue-500 hover:to-indigo-500"
+                    >
+                      <span>Test in Analyzer</span>
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <p className="mt-2 font-editorial text-base italic text-slate-100">
+                    "{sample.claim}"
+                  </p>
+                  <p className="mt-1 mb-0 text-xs text-slate-300">{sample.explanation}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      </RevealOnScroll>
+
+      {/* Multi-Modal ML System Architecture & Mathematical Formulations */}
+      <RevealOnScroll delayMs={100}>
+        <section className="rounded-xl border border-slate-800 bg-[#111827] p-6">
+          <p className="font-mono-tabular text-xs text-slate-400">
+            Multi-Modal System Architecture · {metadata.vocabulary_size.toLocaleString()} Weighted Terms &amp; Rules
+          </p>
+          <h3 className="font-editorial mt-1 text-2xl font-bold text-slate-50">
+            How the 5-Modality Forensic ML System Works
+          </h3>
+
+          <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <SpotlightCard
+              accent="blue"
+              className="rounded-xl border border-slate-800 bg-[#0d1526] p-4"
+            >
+              <p className="font-mono-tabular text-xs font-semibold text-sky-400">
+                01. Text Ensemble Classifier
+              </p>
+              <p className="mt-1 font-mono-tabular text-xs text-slate-100">
+                P(Fake) = 0.42·P_tfidf + 0.36·P_prop + 0.22·P_stylo
+              </p>
+              <p className="mt-2 mb-0 text-xs leading-relaxed text-slate-300">
+                Fuses sublinear unigram &amp; bigram TF-IDF weights, SemEval propaganda technique rules, and Shannon lexical entropy / readability stylometrics into a 3-tier calibrated verdict.
+              </p>
+            </SpotlightCard>
+
+            <SpotlightCard
+              accent="violet"
+              className="rounded-xl border border-slate-800 bg-[#0d1526] p-4"
+            >
+              <p className="font-mono-tabular text-xs font-semibold text-violet-400">
+                02. 5-Signal Computer-Vision Image Audit
+              </p>
+              <p className="mt-1 font-mono-tabular text-xs text-slate-100">
+                Δ_ELA + Laplacian PRNU + Chromatic + 8×8 Grid + EXIF
+              </p>
+              <p className="mt-2 mb-0 text-xs leading-relaxed text-slate-300">
+                Combines Q=88 Error Level Analysis with quadrant hotspot mapping, high-pass sensor noise variance, R-G/B-G chromatic dispersion, double-compression blockiness, and binary EXIF/C2PA inspection.
+              </p>
+            </SpotlightCard>
+
+            <SpotlightCard
+              accent="emerald"
+              className="rounded-xl border border-slate-800 bg-[#0d1526] p-4"
+            >
+              <p className="font-mono-tabular text-xs font-semibold text-emerald-400">
+                03. Video, Audio DSP &amp; URL Pedigree
+              </p>
+              <p className="mt-1 font-mono-tabular text-xs text-slate-100">
+                Chi-Square Frame Delta · Web Audio RMS/ZCR · Levenshtein Host
+              </p>
+              <p className="mt-2 mb-0 text-xs leading-relaxed text-slate-300">
+                Extracts 8 video keyframes for real ELA and temporal histogram drift, analyzes PCM silence floors &amp; splice jumps in audio, and catches lookalike typosquatting domains via edit distance.
+              </p>
+            </SpotlightCard>
+          </div>
+
+          {/* Methodological Transparency Note */}
+          <div className="mt-6 rounded-xl border border-slate-800 bg-[#131d31] p-5 text-sm leading-relaxed text-slate-300">
+            <p className="m-0 font-semibold text-slate-100">
+              Methodological Scope &amp; Transparency
+            </p>
+            <p className="mt-1.5 mb-0">
+              Statistical ML and pixel/audio forensics detect stylistic distortion, propaganda framing, compression splicing, and synthetic waveform patterns — they cannot replace primary factual reporting for calm, well-written fabrications or authentic photos posted with false captions. Use the embedded Deep Study checklist and Live Web Cross-Check on every dossier to confirm real-world provenance.
+            </p>
+          </div>
+        </section>
+      </RevealOnScroll>
     </div>
   );
 };
