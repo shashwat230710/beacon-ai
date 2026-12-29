@@ -1,11 +1,10 @@
 @import "tailwindcss";
 
 /* ============================================================
-   BECON AI — Midnight Newsroom Intelligence & Media Forensics
-   Rich deep navy-slate canvas (#0b1120), luminous glass-slate
-   surfaces (#111827 / #162033), vibrant modality color coding
-   (sapphire, violet, amber, emerald, rose), and smooth
-   compositor-only scroll & pointer micro-interactions.
+   BECON AI 2.0 — Midnight Newsroom Intelligence & Verification
+   Deep investigative noir canvas (#0b1120), luminous glass-slate
+   surfaces, compositor-only scroll/hover/tilt micro-interactions,
+   responsive tactile buttons, and calm result-card readability.
    ============================================================ */
 :root {
   --surface-canvas: #0b1120;
@@ -21,7 +20,6 @@
   --border-subtle: rgba(148, 163, 184, 0.16);
   --border-strong: rgba(148, 163, 184, 0.28);
 
-  /* Modality & primary vibrant accents */
   --accent: #3b82f6;
   --accent-indigo: #6366f1;
   --accent-violet: #8b5cf6;
@@ -29,12 +27,10 @@
   --accent-emerald: #10b981;
   --accent-rose: #f43f5e;
 
-  /* Semantic verdict inks (high-contrast dark-mode calibrated) */
   --crimson: #f87171;
   --pine: #34d399;
   --ochre: #fbbf24;
 
-  /* Strict 2+1 modern newsroom typography */
   --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
@@ -54,7 +50,7 @@
     font-family: var(--font-body);
     font-size: 15.5px;
     line-height: 1.62;
-    letter-spacing: 0.008em; /* Dark-mode optical compensation */
+    letter-spacing: 0.008em;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
@@ -100,7 +96,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle atmospheric multi-color ambient glow behind dark hero */
+/* Atmospheric dark newsroom ambient mesh behind hero */
 .hero-ambient-mesh {
   background:
     radial-gradient(ellipse 55% 60% at 15% 15%, rgba(59, 130, 246, 0.22), transparent 70%),
@@ -108,24 +104,120 @@
     radial-gradient(ellipse 50% 50% at 60% 90%, rgba(16, 185, 129, 0.14), transparent 70%);
 }
 
-/* Crisp dark forensic verdict seal */
+/* ============================================================
+   RESPONSIVE TACTILE BUTTONS (<=180ms compositor-only physics)
+   ============================================================ */
+@layer components {
+  .btn-tactile {
+    transition:
+      transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 160ms ease,
+      border-color 160ms ease,
+      color 160ms ease,
+      box-shadow 180ms ease;
+    will-change: transform;
+  }
+
+  .btn-tactile:hover:not(:disabled) {
+    transform: translate3d(0, -1.5px, 0);
+  }
+
+  .btn-tactile:active:not(:disabled) {
+    transform: translate3d(0, 0, 0) scale(0.975);
+  }
+
+  .btn-tactile:disabled {
+    cursor: not-allowed;
+    opacity: 0.52;
+  }
+
+  /* Subtle diagonal sheen sweep on primary CTAs */
+  .btn-primary-sheen {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn-primary-sheen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      112deg,
+      transparent 28%,
+      rgba(255, 255, 255, 0.18) 48%,
+      transparent 68%
+    );
+    transform: translate3d(-135%, 0, 0);
+    transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+  }
+
+  .btn-primary-sheen:hover:not(:disabled)::after {
+    transform: translate3d(135%, 0, 0);
+  }
+}
+
+/* Responsive ghost/outline hover lift & border glow */
+.btn-ghost-glow {
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.btn-ghost-glow:hover:not(:disabled) {
+  transform: translate3d(0, -1px, 0);
+  border-color: rgba(96, 165, 250, 0.45);
+  background-color: rgba(30, 41, 59, 0.72);
+}
+
+.btn-ghost-glow:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Animated nav link underline reveal */
+.nav-link-underline {
+  position: relative;
+}
+
+.nav-link-underline::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #38bdf8, #818cf8);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav-link-underline:hover::after,
+.nav-link-underline[data-active='true']::after {
+  transform: scaleX(1);
+}
+
+/* Crisp forensic verdict seal */
 .verdict-seal {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 12px 26px;
+  padding: 12px 22px;
   border: 1.5px solid currentColor;
   border-radius: 10px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  animation: sealSettle 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: sealSettle 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes sealSettle {
   from {
     opacity: 0;
-    transform: scale(1.05);
+    transform: scale(1.04);
   }
   to {
     opacity: 1;
@@ -134,41 +226,57 @@
 }
 
 .fade-in-panel {
-  animation: fadePanel 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: fadePanel 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes fadePanel {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
-/* Scroll-triggered reveal (compositor-only opacity + transform) */
-.reveal-hidden {
+/* Directional scroll-triggered reveals (compositor-only opacity + transform) */
+.reveal-hidden-up {
   opacity: 0;
-  transform: translate3d(0, 18px, 0);
+  transform: translate3d(0, 20px, 0);
+}
+
+.reveal-hidden-left {
+  opacity: 0;
+  transform: translate3d(-18px, 0, 0);
+}
+
+.reveal-hidden-right {
+  opacity: 0;
+  transform: translate3d(18px, 0, 0);
+}
+
+.reveal-hidden-scale {
+  opacity: 0;
+  transform: scale(0.97) translate3d(0, 10px, 0);
 }
 
 .reveal-visible {
   opacity: 1;
-  transform: translate3d(0, 0, 0);
+  transform: none;
   transition:
-    opacity 520ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+    opacity 460ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 460ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Interactive pointer spotlight glow + gentle tactile lift */
+/* Interactive pointer spotlight glow + gentle tactile hover elevation */
 .spotlight-card {
   position: relative;
   overflow: hidden;
   transition:
-    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 200ms ease;
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 220ms ease;
 }
 
 .spotlight-card::before {
@@ -182,7 +290,7 @@
     var(--spot-color, rgba(59, 130, 246, 0.16)),
     transparent 65%
   );
-  transition: opacity 220ms ease;
+  transition: opacity 200ms ease;
 }
 
 .spotlight-card:hover::before {
@@ -191,9 +299,40 @@
 
 .spotlight-card:hover {
   transform: translate3d(0, -3px, 0);
+  box-shadow: 0 14px 36px -14px rgba(2, 6, 23, 0.72);
 }
 
-/* Compositor-only smooth horizontal drift for ambient live news wire rows */
+/* 3D pointer tilt card for hero & modality showcase */
+.tilt-card {
+  transform: perspective(1000px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg))
+    translate3d(0, var(--tilt-lift, 0px), 0);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 220ms ease;
+  will-change: transform;
+}
+
+/* Calm surface for result dossiers — fewer visual effects so evidence is easy to read */
+.dossier-calm {
+  background-color: #111827;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+/* Subtle row hover highlight for evidence tables & feed rows */
+.row-hover-shift {
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.row-hover-shift:hover {
+  transform: translate3d(3px, 0, 0);
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+/* Compositor-only smooth horizontal drift for live news wire ribbon */
 .live-wire-track {
   display: flex;
   width: max-content;
@@ -232,6 +371,14 @@
   }
 }
 
+/* Floating scroll-to-top button visibility transition */
+.scroll-top-btn {
+  transition:
+    opacity 200ms ease,
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -242,14 +389,24 @@
   .live-wire-track-reverse {
     animation: none;
   }
-  .reveal-hidden,
+  .reveal-hidden-up,
+  .reveal-hidden-left,
+  .reveal-hidden-right,
+  .reveal-hidden-scale,
   .reveal-visible {
     opacity: 1;
     transform: none;
     transition: none;
   }
-  .spotlight-card:hover {
+  .spotlight-card:hover,
+  .tilt-card,
+  .btn-tactile:hover,
+  .btn-tactile:active,
+  .row-hover-shift:hover {
     transform: none;
+  }
+  .btn-primary-sheen::after {
+    display: none;
   }
   * {
     transition-duration: 0.01ms !important;

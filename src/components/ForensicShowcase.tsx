@@ -27,9 +27,10 @@ interface ModalityTile {
 const MODALITY_TILES: ModalityTile[] = [
   {
     mode: 'text',
-    kicker: 'NLP · SemEval Propaganda',
-    title: 'Text & Live Claim Audit',
-    summary: 'Fuses unigram & bigram TF-IDF, lexical entropy, and source attribution rules in milliseconds.',
+    kicker: 'Claims · EN / हिन्दी / मराठी',
+    title: 'Claim Check & Scam Shield',
+    summary:
+      'Pulls out checkable claims against live sources, catches digital arrest & KYC scams, and shows style signals honestly.',
     image: newsroomImg,
     alt: 'Evening newsroom verification desk monitoring live global headlines and data graphs',
     tone: 'blue',
@@ -39,9 +40,10 @@ const MODALITY_TILES: ModalityTile[] = [
   },
   {
     mode: 'image',
-    kicker: '5-Signal Computer Vision',
-    title: 'Image ELA & EXIF Lab',
-    summary: 'Exposes spliced composites via Error Level Analysis heatmaps, PRNU noise, and binary headers.',
+    kicker: 'C2PA · Screenshot OCR · ELA',
+    title: 'Provenance & Screenshot Lab',
+    summary:
+      'Reads C2PA manifest origin (gpt-image, camera captures), extracts WhatsApp screenshot text, and checks ELA clues.',
     image: imageForensicsImg,
     alt: 'Optical forensic loupe on photographic contact sheets beside a violet thermal heatmap monitor',
     tone: 'violet',
@@ -51,9 +53,10 @@ const MODALITY_TILES: ModalityTile[] = [
   },
   {
     mode: 'video',
-    kicker: '8-Keyframe Temporal Audit',
-    title: 'Video & Deepfake Scan',
-    summary: 'Measures per-frame compression anomalies, chi-square histogram jumps, and sharpness drift.',
+    kicker: '8-Keyframe Timeline & Context',
+    title: 'Video Keyframe Inspector',
+    summary:
+      'Extracts keyframes for reverse search alongside supporting temporal jump and sharpness drift indicators.',
     image: videoForensicsImg,
     alt: 'Dark video forensics editing suite with amber and blue waveform scopes and control dial',
     tone: 'amber',
@@ -63,9 +66,10 @@ const MODALITY_TILES: ModalityTile[] = [
   },
   {
     mode: 'audio',
-    kicker: 'Web Audio PCM Forensics',
-    title: 'Voice-Clone & Splice DSP',
-    summary: 'Inspects digital silence-floor flatness, abrupt splice jumps, and vocoder frequency smoothness.',
+    kicker: 'Waveform & Voice-Clone Clues',
+    title: 'Voice Note & Splice DSP',
+    summary:
+      'Surfaces digital silence-floor flatness and abrupt splice jumps alongside optional spoken transcript checking.',
     image: audioForensicsImg,
     alt: 'Studio condenser microphone beside a glowing emerald and teal acoustic waveform analyzer',
     tone: 'emerald',
@@ -79,28 +83,29 @@ export const ForensicShowcase: React.FC<ForensicShowcaseProps> = ({ onSelectModa
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   return (
-    <section aria-label="Multi-modal forensic labs" className="border-b border-slate-800/80 py-10">
-      <RevealOnScroll>
+    <section aria-label="Verification pipelines" className="border-b border-slate-800/80 py-10">
+      <RevealOnScroll direction="up">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="font-mono-tabular text-xs font-medium text-violet-400">
-              Interactive Forensic Labs
+              Provenance-First Verification Pipelines
             </p>
             <h2 className="font-editorial mt-1 text-2xl font-bold text-slate-50">
-              Inspect every medium with dedicated signal pipelines
+              Check origin and factual truth across every medium
             </h2>
           </div>
           <p className="text-xs text-slate-400">
-            Select any lab card to launch that inspection mode below
+            Hover any card or click to jump directly into the unified verification box
           </p>
         </div>
       </RevealOnScroll>
 
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
         {MODALITY_TILES.map((tile, idx) => (
-          <RevealOnScroll key={tile.mode} delayMs={idx * 70}>
+          <RevealOnScroll key={tile.mode} delayMs={idx * 75} direction="scale">
             <SpotlightCard
               tone={tile.tone}
+              tilt
               className={`group flex h-full flex-col rounded-xl border border-slate-800 bg-[#111827] ${tile.hoverBorder}`}
             >
               <button

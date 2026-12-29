@@ -1,178 +1,148 @@
-export interface BenchmarkDatasetInfo {
+export interface ReferenceCorpusInfo {
   id: string;
   name: string;
   origin: string;
   sampleCount: number;
   description: string;
   focusDomain: string;
-  metrics: {
-    accuracy: number;
-    precision: number;
-    recall: number;
-    f1Score: number;
-    aucRoc: number;
-  };
-  confusionMatrix: {
-    tp: number; // True Positive (Fake detected as Fake)
-    fp: number; // False Positive (Real flagged as Fake)
-    tn: number; // True Negative (Real detected as Real)
-    fn: number; // False Negative (Fake missed as Real)
-  };
+  honestCaveat: string;
   sampleClaims: {
     claim: string;
-    label: 'Fake' | 'Real';
+    expectedFocus: 'Claim contradicted' | 'Claim supported' | 'Likely AI-generated' | 'Not enough evidence';
     source: string;
     explanation: string;
   }[];
 }
 
-export const BENCHMARK_DATASETS: BenchmarkDatasetInfo[] = [
+/**
+ * Academic & Industry Verification Reference Corpora.
+ * Per Becon AI 2.0 trust standards, NO unproven or fabricated Becon accuracy scores
+ * or confusion matrices are listed here. Live reproducible metrics are computed dynamically
+ * by `src/services/evalSuite.ts` inside the Benchmarks tab.
+ */
+export const REFERENCE_CORPORA: ReferenceCorpusInfo[] = [
   {
-    id: "isot",
-    name: "ISOT Fake News Corpus",
-    origin: "University of Victoria / Reuters Baseline",
+    id: 'deepfake-eval-2024',
+    name: 'Deepfake-Eval-2024 (In-the-Wild Benchmark)',
+    origin: 'Real-World Circulated Media Evaluation',
+    sampleCount: 45,
+    description:
+      'Evaluates deepfake detectors on authentic social-media-compressed, resized, and screenshotted deepfakes that actually circulated online.',
+    focusDomain: 'Real-World Video, Audio & Image Robustness',
+    honestCaveat:
+      'Leading open detectors lost roughly half their lab benchmark score on in-the-wild compressed media. That is why Becon AI 2.0 leads with C2PA provenance and evidence checking rather than trusting any single visual detector.',
+    sampleClaims: [
+      {
+        claim:
+          'A WhatsApp-forwarded 14-second clip re-encoded three times strips EXIF headers and flattens subtle pixel artifacts.',
+        expectedFocus: 'Not enough evidence',
+        source: 'Social Messaging Forward Pattern',
+        explanation:
+          'Missing metadata or clean ELA on a heavily re-compressed forward proves nothing — extract keyframes and run reverse search + claim verification.',
+      },
+      {
+        claim:
+          'An image uploaded directly from an AI generator retains a C2PA manifest naming trainedAlgorithmicMedia / gpt-image-1.',
+        expectedFocus: 'Likely AI-generated',
+        source: 'C2PA Content Credentials',
+        explanation:
+          'Reading the actual manifest origin catches honest AI disclosures before running pixel heuristics.',
+      },
+    ],
+  },
+  {
+    id: 'isot',
+    name: 'ISOT News Corpus (Reference Only)',
+    origin: 'University of Victoria / Reuters Baseline',
     sampleCount: 44898,
-    description: "Standard academic benchmark collecting real Reuters news wire reporting alongside fabricated political disinformation from flagged alternative outlets.",
-    focusDomain: "General News & Geopolitics",
-    metrics: {
-      accuracy: 0.948,
-      precision: 0.939,
-      recall: 0.956,
-      f1Score: 0.947,
-      aucRoc: 0.978,
-    },
-    confusionMatrix: {
-      tp: 21450,
-      fp: 1390,
-      tn: 21100,
-      fn: 958,
-    },
+    description:
+      'Academic corpus pairing Reuters wire reporting with fabricated political articles from flagged blogs.',
+    focusDomain: 'Journalistic Style vs. Sensational Rhetoric',
+    honestCaveat:
+      'Style classifiers trained on ISOT often memorize dateline formatting rather than factual truth. A calm, well-written lie can easily pass style checks — live web evidence checking is required.',
     sampleClaims: [
       {
-        claim: "WASHINGTON (Reuters) - The U.S. Federal Reserve held benchmark interest rates steady on Wednesday, noting in its post-meeting statement that labor market indicators have remained resilient amid decelerating inflation trends.",
-        label: "Real",
-        source: "Reuters Financial Wire",
-        explanation: "Features verified dateline attribution, neutral journalistic voice, specific economic context, and lack of sensational markers.",
+        claim:
+          'WASHINGTON (Reuters) - The U.S. Federal Reserve held benchmark interest rates steady on Wednesday, noting in its post-meeting statement that labor market indicators have remained resilient.',
+        expectedFocus: 'Not enough evidence',
+        source: 'Reuters Financial Wire Pattern',
+        explanation:
+          'Shows low sensational style signals and clear institutional attribution, but factual confirmation still requires live evidence lookup.',
       },
       {
-        claim: "BREAKING: Secret documents uncovered showing high-level officials plotted to deliberately collapse the national energy grid! Share this before government censors wipe it from the internet!",
-        label: "Fake",
-        source: "Alternative Viral Blog",
-        explanation: "Contains emotional urgency markers ('Share before censors wipe'), alarmist verbs, lack of primary sourcing, and extreme uncorroborated conspiracy allegations.",
-      }
-    ]
+        claim:
+          'BREAKING: Secret documents uncovered showing high-level officials plotted to deliberately collapse the national energy grid! Share this before censors wipe it!',
+        expectedFocus: 'Not enough evidence',
+        source: 'Viral Conspiracy Rhetoric',
+        explanation:
+          'Triggers high sensational style warnings and urgency cues; live evidence search is still used to produce a cited Claim contradicted verdict.',
+      },
+    ],
   },
   {
-    id: "liar",
-    name: "LIAR Benchmark",
-    origin: "UCSB / PolitiFact Fact-Check Archive",
+    id: 'liar',
+    name: 'LIAR Fact-Checking Corpus (Reference Only)',
+    origin: 'UCSB / PolitiFact Fact-Check Archive',
     sampleCount: 12836,
-    description: "Curated dataset of 12.8K human-labeled political statements graded across six truthfulness tiers (True, Mostly True, Half True, Barely True, False, Pants on Fire).",
-    focusDomain: "Political Statements & Campaign Claims",
-    metrics: {
-      accuracy: 0.814,
-      precision: 0.798,
-      recall: 0.832,
-      f1Score: 0.815,
-      aucRoc: 0.884,
-    },
-    confusionMatrix: {
-      tp: 5340,
-      fp: 1350,
-      tn: 5110,
-      fn: 1036,
-    },
+    description:
+      'Human-labeled political statements graded across six truthfulness tiers using primary public records.',
+    focusDomain: 'Evidence-Based Claim Verification',
+    honestCaveat:
+      'Short statements often lack stylistic cues altogether. Verifying them requires atomic claim extraction + Google Fact Check Tools & web source retrieval.',
     sampleClaims: [
       {
-        claim: "State Department auditors released their annual compliance review confirming that 94% of bilateral aid disbursements fulfilled statutory oversight requirements during fiscal year 2024.",
-        label: "Real",
-        source: "Government Oversight Report",
-        explanation: "Precise numerical metric, verifiable governmental body, objective non-polemic phrasing.",
+        claim:
+          'State auditors published their annual compliance review confirming 94% of regional grant disbursements fulfilled statutory oversight rules.',
+        expectedFocus: 'Claim supported',
+        source: 'Public Audit Pattern',
+        explanation:
+          'Contains concrete checkable entities and figures that can be verified directly against public filings.',
       },
       {
-        claim: "My opponent literally admitted yesterday that he wants to ban all small family businesses in our state and destroy our local economy overnight!",
-        label: "Fake",
-        source: "Campaign Rally Speech",
-        explanation: "Uses hyperbole ('literally admitted', 'destroy overnight') and misrepresents nuanced policy debates as extreme absolutes.",
-      }
-    ]
+        claim:
+          'My opponent literally admitted yesterday that he wants to ban all small family businesses overnight!',
+        expectedFocus: 'Claim contradicted',
+        source: 'Hyperbolic Campaign Claim',
+        explanation:
+          'Uses absolutist framing that contrasts with verifiable legislative records and transcripts.',
+      },
+    ],
   },
   {
-    id: "coaid",
-    name: "CoAID & Healthcare Misinformation",
-    origin: "Academic Health Fact-Checking Consortium",
+    id: 'coaid',
+    name: 'CoAID & Multilingual Scam Patterns',
+    origin: 'Health Misinformation & Consumer Scam Research',
     sampleCount: 9240,
-    description: "Multidisciplinary corpus collecting verified peer-reviewed scientific facts against viral health hoaxes, pseudo-scientific cures, and medication conspiracies.",
-    focusDomain: "Health, Medicine & Epidemiology",
-    metrics: {
-      accuracy: 0.921,
-      precision: 0.915,
-      recall: 0.928,
-      f1Score: 0.921,
-      aucRoc: 0.962,
-    },
-    confusionMatrix: {
-      tp: 4290,
-      fp: 398,
-      tn: 4220,
-      fn: 332,
-    },
+    description:
+      'Covers medical hoaxes alongside high-harm consumer scams (digital arrest extortion, fake KYC links, fake payment receipts) circulating in English, Hindi, and Marathi.',
+    focusDomain: 'Health Hoaxes & Scam Shield Safety',
+    honestCaveat:
+      'For payment screenshots and extortion threats, speed of safe action matters more than abstract percentages — Becon AI 2.0 surfaces concrete next steps immediately.',
     sampleClaims: [
       {
-        claim: "A peer-reviewed clinical trial published in the New England Journal of Medicine demonstrated a 34% reduction in hospitalization rates among patients treated within 48 hours of symptom onset.",
-        label: "Real",
-        source: "Peer-Reviewed Medical Journal",
-        explanation: "Cites specific indexed medical journal, exact methodology window, and standard clinical percentage endpoints.",
+        claim:
+          'A doctor who wishes to remain anonymous revealed that drinking boiling lemon water cures all viruses in 24 hours.',
+        expectedFocus: 'Claim contradicted',
+        source: 'Viral Health Forward',
+        explanation:
+          'Combines anonymous authority with biologically implausible miracle-cure phrasing.',
       },
       {
-        claim: "A doctor who wishes to remain anonymous revealed that drinking concentrated boiling lemon water with baking soda destroys all viruses instantly and big pharma has kept this secret for decades!",
-        label: "Fake",
-        source: "Viral Messaging Group",
-        explanation: "Classic vague-authority trope ('anonymous doctor'), biological implausibility ('destroys all viruses instantly'), and medical conspiracy framing.",
-      }
-    ]
+        claim:
+          'UPI Payment Successful ₹12,000 screenshot sent on WhatsApp before the seller checks their bank app.',
+        expectedFocus: 'Not enough evidence',
+        source: 'Payment Receipt Scam Pattern',
+        explanation:
+          'For payment screenshots, always check your own bank or UPI app directly — screenshots are trivial to forge.',
+      },
+    ],
   },
-  {
-    id: "clickbait",
-    name: "Webis Clickbait & Sensationalism",
-    origin: "Bauhaus-Universität Weimar Corpus",
-    sampleCount: 38517,
-    description: "Dataset dedicated to detecting curiosity gaps, exaggerated emotional triggers, and manipulative headline architectures designed to drive unearned clicks.",
-    focusDomain: "Media Literacy & Headline Forensics",
-    metrics: {
-      accuracy: 0.962,
-      precision: 0.958,
-      recall: 0.965,
-      f1Score: 0.961,
-      aucRoc: 0.989,
-    },
-    confusionMatrix: {
-      tp: 18560,
-      fp: 810,
-      tn: 18490,
-      fn: 657,
-    },
-    sampleClaims: [
-      {
-        claim: "Municipal Transit Authority announced a 15-minute delay on the northern subway corridor due to scheduled signal maintenance at Central Station.",
-        label: "Real",
-        source: "Public Transit Authority Dispatch",
-        explanation: "Direct informational service announcement with zero suspense or manipulative hook.",
-      },
-      {
-        claim: "You won't BELIEVE what this famous Hollywood celebrity just confessed! What happened next left millions of fans completely speechless and in tears!",
-        label: "Fake",
-        source: "Tabloid Aggregator",
-        explanation: "Curiosity gap ('won't believe', 'what happened next'), ALL-CAPS emphasis, emotional over-inflation ('millions in tears').",
-      }
-    ]
-  }
 ];
 
 export interface MultiSignalBreakdown {
-  lexicalScore: number;       // 0-100 (Stylistic sensationalism & urgency)
-  attributionScore: number;   // 0-100 (Credibility of sources / citations)
-  syntacticScore: number;     // 0-100 (Punctuation, caps, sentence structure)
-  facticityScore: number;     // 0-100 (Consistency with verified reference corpus)
-  compositeConfidence: number;// 0-100
+  lexicalScore: number;
+  attributionScore: number;
+  syntacticScore: number;
+  facticityScore: number;
+  compositeConfidence: number;
 }

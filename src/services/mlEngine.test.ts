@@ -8,24 +8,22 @@ import {
   inspectImageBinaryHeaders,
   computeAudioMetricsFromSamples,
 } from './mlEngine';
+import { runReproducibleEvalSuite } from './evalSuite';
 import { buildContextualDeepStudy, MEDIA_STUDY_GUIDES } from '../data/deepStudyLibrary';
 
-test('Ensemble text classifier clearly separates sensational fake claims from credible wire reporting', () => {
-  const fakeClaim =
-    "BREAKING: Insiders confirm government scientists secretly admitted they plan to poison the water supply! Big pharma is hiding this cover-up! Share before it's deleted!!! Wake up people!";
-  const realClaim =
-    'WASHINGTON (Reuters) - According to a report published Tuesday by the public health agency, researchers confirmed in a peer-reviewed clinical trial that regional water quality tests met federal safety standards for the third consecutive quarter.';
+test('Becon AI 2.0 Style Signals never overclaim truth on calm text and catch high-risk scams', () => {
+  const calmUnverified =
+    'According to a widely circulated notice today, the central bank will discontinue all paper banknotes starting next Monday.';
+  const calmRes = classifyTextEnsemble(calmUnverified);
+  assert.equal(calmRes.label, 'Not enough evidence');
+  assert.equal(calmRes.dual_assessment.ai_media_question.status, 'Not applicable');
 
-  const fakeRes = classifyTextEnsemble(fakeClaim);
-  const realRes = classifyTextEnsemble(realClaim);
-
-  assert.equal(fakeRes.label, 'Fake');
-  assert.ok(fakeRes.probability_fake >= 75, `Expected high fake probability, got ${fakeRes.probability_fake}`);
-  assert.ok(fakeRes.propaganda_techniques && fakeRes.propaganda_techniques.length >= 2);
-
-  assert.equal(realRes.label, 'Real');
-  assert.ok(realRes.probability_real >= 70, `Expected high real probability, got ${realRes.probability_real}`);
-  assert.ok(realRes.sub_models && realRes.sub_models.length === 3);
+  const scamText =
+    'URGENT: You are under digital arrest by CBI and Mumbai Police. Stay on video call and transfer Rs 50,000 immediately to RBI verification account.';
+  const scamRes = classifyTextEnsemble(scamText);
+  assert.equal(scamRes.label, 'Claim contradicted');
+  assert.equal(scamRes.scam_shield?.flagged, true);
+  assert.ok(scamRes.scam_shield?.matches.some((m) => m.category === 'digital_arrest'));
 });
 
 test('Stylometric analyzer produces finite bounded metrics on edge cases', () => {
@@ -44,32 +42,37 @@ test('URL structural forensics detects subdomain spoofing and accredited wire do
   assert.ok(spoofed.risk_factors.length >= 2);
 
   const spoofedResult = classifyUrlStandalone('http://reuters.com.breaking-alerts.xyz/secret-cure-exposed');
-  assert.equal(spoofedResult.label, 'Fake');
+  assert.equal(spoofedResult.label, 'Claim contradicted');
 
   const trusted = analyzeUrlStructure('https://www.reuters.com/world/europe/energy-audit-2026');
   assert.equal(trusted.is_accredited_domain, true);
   assert.equal(trusted.typosquat_target, null);
   const trustedResult = classifyUrlStandalone('https://www.reuters.com/world/europe/energy-audit-2026');
-  assert.equal(trustedResult.label, 'Real');
+  assert.equal(trustedResult.label, 'Not enough evidence'); // Domain pedigree alone does not prove an unread article claim
 });
 
-test('Binary image header parser detects AI generators, editing software, and authentic EXIF', () => {
+test('C2PA & binary header parser reads manifest origin honestly (gpt-image AI vs Leica signed capture vs stripped)', () => {
   const encode = (str: string) => new TextEncoder().encode(str);
 
-  const aiBytes = encode('PNG... parameters Steps: 30 Stable Diffusion XL');
-  const aiInfo = inspectImageBinaryHeaders(aiBytes);
-  assert.equal(aiInfo.is_ai_generator_tagged, true);
+  // Honest C2PA AI manifest MUST be classified as ai_generated (never lowers risk!)
+  const gptC2pa = encode('JFIF c2pa jumb c2pa.signature trainedAlgorithmicMedia OpenAI gpt-image-1');
+  const gptInfo = inspectImageBinaryHeaders(gptC2pa);
+  assert.equal(gptInfo.has_c2pa_signature, true);
+  assert.equal(gptInfo.c2pa_origin, 'ai_generated');
+  assert.equal(gptInfo.is_ai_generator_tagged, true);
 
-  const psBytes = encode('JFIF... Adobe Photoshop 25.0 ...');
-  const psInfo = inspectImageBinaryHeaders(psBytes);
-  assert.equal(psInfo.is_ai_generator_tagged, false);
-  assert.equal(psInfo.software_marker, 'Adobe Photoshop');
+  // Signed camera capture C2PA manifest
+  const leicaC2pa = encode('Exif c2pa jumb c2pa.signature digitalCapture Leica Camera AG');
+  const leicaInfo = inspectImageBinaryHeaders(leicaC2pa);
+  assert.equal(leicaInfo.c2pa_origin, 'trusted_capture');
+  assert.equal(leicaInfo.c2pa_signature_valid, true);
+  assert.equal(leicaInfo.is_ai_generator_tagged, false);
 
-  const camBytes = encode('Exif  LEICA M11 Press Original');
-  const camInfo = inspectImageBinaryHeaders(camBytes);
-  assert.equal(camInfo.has_exif, true);
-  assert.equal(camInfo.camera_marker, 'LEICA');
-  assert.equal(camInfo.software_marker, null);
+  // Stripped metadata proves nothing
+  const stripped = encode('JFIF random image bytes without headers');
+  const strippedInfo = inspectImageBinaryHeaders(stripped);
+  assert.equal(strippedInfo.c2pa_origin, 'none');
+  assert.equal(strippedInfo.has_exif, false);
 });
 
 test('Audio DSP forensics distinguishes dead-silence synthetic splices from organic noisy recordings', () => {
@@ -80,10 +83,7 @@ test('Audio DSP forensics distinguishes dead-silence synthetic splices from orga
 
   for (let i = 0; i < n; i++) {
     const t = i / sampleRate;
-    // Synthetic: dead zero silence for 0.5s, then abrupt high amplitude sine jump
     synthetic[i] = t < 0.8 ? 0 : 0.75 * Math.sin(2 * Math.PI * 240 * t);
-
-    // Organic: continuous room noise + modulated speech-like signal
     const noise = (((i * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff - 0.5) * 0.04;
     organic[i] = noise + 0.35 * Math.sin(2 * Math.PI * (160 + 50 * Math.sin(t * 7)) * t);
   }
@@ -96,11 +96,22 @@ test('Audio DSP forensics distinguishes dead-silence synthetic splices from orga
   assert.ok(synMetrics.splice_discontinuity_score > 20);
 });
 
-test('Deep Study & Resources generator supplies tailored checklists and tools for all 5 media types', () => {
+test('Reproducible in-repo evaluation suite passes 100% of deterministic checks', () => {
+  const report = runReproducibleEvalSuite();
+  assert.ok(report.total_cases >= 8);
+  assert.equal(
+    report.passed_cases,
+    report.total_cases,
+    `Failed cases: ${JSON.stringify(report.cases.filter((c) => !c.passed))}`
+  );
+  assert.equal(report.pass_rate_pct, 100);
+});
+
+test('Deep Study & Resources generator supports all 5 media types and Becon 2.0 verdicts', () => {
   const types = ['text', 'image', 'video', 'audio', 'url'] as const;
   for (const mediaType of types) {
     assert.ok(MEDIA_STUDY_GUIDES[mediaType], `Missing study guide for ${mediaType}`);
-    const report = buildContextualDeepStudy(mediaType, 'Fake', {
+    const report = buildContextualDeepStudy(mediaType, 'Not enough evidence', {
       queryText: 'Sample viral claim for verification',
       url: 'https://example-news.xyz/story',
     });

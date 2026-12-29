@@ -1,6 +1,16 @@
 export type ClaimType = 'text' | 'image' | 'video' | 'audio' | 'url';
 
-export type VerdictLabel = 'Fake' | 'Misleading' | 'Real';
+export type UiLanguage = 'en' | 'hi' | 'mr';
+
+/**
+ * Becon AI 2.0 evidence-based verdict labels (replaces simplistic Fake / Real / Misleading).
+ */
+export type VerdictLabel =
+  | 'Origin confirmed'
+  | 'Likely AI-generated'
+  | 'Claim contradicted'
+  | 'Claim supported'
+  | 'Not enough evidence';
 
 export type Severity = 'high' | 'medium' | 'low' | 'unverified';
 
@@ -60,18 +70,20 @@ export interface TextStats {
 }
 
 export interface StylometricProfile {
-  lexical_entropy: number;       // Shannon entropy in bits (typical journalism: 4.5-6.5)
-  type_token_ratio: number;      // Unique words / total words (0-1)
-  readability_grade: number;     // Flesch-Kincaid grade estimate
-  absolutist_count: number;      // "always", "never", "100%", "all", "instantly"
-  hedging_count: number;         // "preliminary", "estimated", "according to", "may"
-  numeric_specificity: number;   // Count of concrete figures/dates/percentages
+  lexical_entropy: number;
+  type_token_ratio: number;
+  readability_grade: number;
+  absolutist_count: number;
+  hedging_count: number;
+  numeric_specificity: number;
 }
 
 export interface SubModelScore {
   name: string;
   weight: number;
-  fake_probability: number; // 0-100
+  signal_score: number; // 0-100 elevated risk / anomaly signal
+  /** @deprecated alias kept for backward compatibility */
+  fake_probability: number;
   summary: string;
 }
 
@@ -89,7 +101,7 @@ export interface SuspiciousPhrase {
 
 export interface FeatureContribution {
   term: string;
-  contribution: number; // positive = pushes to Fake, negative = pushes to Real
+  contribution: number;
   type?: 'unigram' | 'bigram';
 }
 
@@ -104,10 +116,10 @@ export interface FrameAnalysisItem {
 }
 
 export interface MultiSignalScores {
-  lexicalSensationalism: number;   // 0-100 (Higher = more sensational)
-  sourceAttribution: number;       // 0-100 (Higher = more credible, named sources)
-  syntacticSobriety: number;       // 0-100 (Higher = more measured, professional grammar)
-  facticityConsistency: number;    // 0-100 (Higher = more consistent with verified wire reporting)
+  lexicalSensationalism: number;
+  sourceAttribution: number;
+  syntacticSobriety: number;
+  facticityConsistency: number;
 }
 
 export interface TextAnnotationSpan {
@@ -119,33 +131,46 @@ export interface TextAnnotationSpan {
   description: string;
 }
 
+export type C2paOriginClaim =
+  | 'trusted_capture'
+  | 'ai_generated'
+  | 'ai_edited'
+  | 'unsigned_or_unverified'
+  | 'none';
+
 export interface ImageExifInfo {
   has_exif: boolean;
   software_marker: string | null;
   camera_marker: string | null;
   has_c2pa_signature: boolean;
+  c2pa_origin: C2paOriginClaim;
+  c2pa_issuer: string | null;
+  c2pa_actions: string[];
+  c2pa_signature_valid: boolean;
   is_ai_generator_tagged: boolean;
+  ai_generator_name: string | null;
+  watermark_hint: string | null;
   notes: string;
 }
 
 export interface ImageForensicMetrics {
-  ela_score: number;           // 0-100
-  noise_variance_score: number; // 0-100 (Laplacian PRNU residual inconsistency)
-  chromatic_score: number;     // 0-100 (R-G / B-G edge dispersion mismatch)
-  blockiness_score: number;    // 0-100 (8x8 JPEG double-compression grid anomaly)
-  exif_risk_score: number;     // 0-100
-  hotspot_quadrant: string;    // e.g., "Top-Right", "Center", "Uniform"
+  ela_score: number;
+  noise_variance_score: number;
+  chromatic_score: number;
+  blockiness_score: number;
+  exif_risk_score: number;
+  hotspot_quadrant: string;
 }
 
 export interface AudioForensicMetrics {
   duration_seconds: number;
   sample_rate: number;
   channels: number;
-  spectral_flatness_score: number;   // 0-100 (higher = unusually synthetic/smooth spectrum)
-  silence_floor_uniformity: number;  // 0-100 (digital zero-noise floor suggests TTS/splicing)
-  splice_discontinuity_score: number;// 0-100 (abrupt RMS / ZCR jumps)
+  spectral_flatness_score: number;
+  silence_floor_uniformity: number;
+  splice_discontinuity_score: number;
   clipping_ratio_pct: number;
-  waveform_peaks: number[];          // Normalized 0..1 array for waveform visualization
+  waveform_peaks: number[];
   anomaly_segments: Array<{ timestamp: string; reason: string; severity: 'high' | 'medium' }>;
 }
 
@@ -155,10 +180,49 @@ export interface UrlForensicMetrics {
   tld_risk: 'low' | 'elevated' | 'high';
   typosquat_target: string | null;
   is_accredited_domain: boolean;
-  domain_category: 'Accredited Wire / Institutional' | 'Satire / Known Parody' | 'Flagged Clickbait / Lookalike' | 'Unclassified Independent Domain';
-  slug_sensationalism: number; // 0-100
+  domain_category:
+    | 'Accredited Wire / Institutional'
+    | 'Satire / Known Parody'
+    | 'Flagged Clickbait / Lookalike'
+    | 'Unclassified Independent Domain';
+  slug_sensationalism: number;
   risk_factors: string[];
   credibility_factors: string[];
+}
+
+export type ScamCategory =
+  | 'digital_arrest'
+  | 'phishing_kyc'
+  | 'fake_investment'
+  | 'fake_job'
+  | 'payment_screenshot';
+
+export interface ScamMatch {
+  category: ScamCategory;
+  title: string;
+  severity: 'high' | 'medium';
+  matched_signals: string[];
+  safe_next_step: string;
+  bank_reminder?: boolean;
+}
+
+export interface ScamShieldResult {
+  flagged: boolean;
+  highest_severity: 'none' | 'medium' | 'high';
+  matches: ScamMatch[];
+  primary_safe_step: string | null;
+  is_payment_screenshot: boolean;
+}
+
+export interface DualQuestionAssessment {
+  ai_media_question: {
+    status: 'Origin confirmed' | 'Likely AI-generated' | 'Not enough evidence' | 'Not applicable';
+    summary: string;
+  };
+  claim_truth_question: {
+    status: 'Claim supported' | 'Claim contradicted' | 'Not enough evidence';
+    summary: string;
+  };
 }
 
 export interface VerificationResourceLink {
@@ -182,17 +246,83 @@ export interface DeepStudyReport {
   resources: VerificationResourceLink[];
 }
 
+export interface AtomicClaimEvidence {
+  claim: string;
+  status: 'Claim supported' | 'Claim contradicted' | 'Not enough evidence';
+  supporting: string[];
+  contradicting: string[];
+}
+
 export interface WebVerificationResult {
   summary: string;
   assessment: string;
+  verdict_label: 'Claim supported' | 'Claim contradicted' | 'Not enough evidence';
+  extracted_claims: AtomicClaimEvidence[];
+  supporting_points: string[];
+  contradicting_points: string[];
+  fact_check_matches: Array<{
+    publisher: string;
+    claim_text: string;
+    rating: string;
+    url: string;
+  }>;
   sources: Array<{ title: string; url: string }>;
   verified_at: string;
+  cached?: boolean;
+}
+
+export interface ExtractedArticlePayload {
+  url: string;
+  final_url: string;
+  hostname: string;
+  title: string;
+  author?: string;
+  published?: string;
+  excerpt: string;
+  word_count: number;
+  fetched_at: string;
+}
+
+export interface ScreenshotOcrResult {
+  extracted_text: string;
+  detected_language: string;
+  platform_hint: string;
+  is_payment_receipt: boolean;
+  visual_notes: string;
+}
+
+export interface ShareableReportCard {
+  slug: string;
+  created_at: string;
+  media_type: ClaimType;
+  verdict: VerdictLabel;
+  dual_assessment: DualQuestionAssessment;
+  top_reasons: string[];
+  next_step: string;
+  excerpt_preview: string;
+  scam_category?: string;
+  sources: Array<{ title: string; url: string }>;
+}
+
+export interface ReviewQueueItem {
+  id: string;
+  timestamp: string;
+  correct: boolean;
+  input_mode: ClaimType;
+  predicted_label: string;
+  notes: string;
+  excerpt_preview?: string;
+  status: 'open' | 'reviewed';
 }
 
 export interface AnalysisResult {
   media_type: ClaimType;
   label: VerdictLabel;
+  dual_assessment: DualQuestionAssessment;
+  top_reasons: string[];
+  what_to_do_next: string[];
   confidence: number;
+  /** Style / forensic anomaly index (0-100); explicitly not truth probability */
   probability_fake: number;
   probability_real: number;
   suspicious_phrases: SuspiciousPhrase[];
@@ -200,32 +330,33 @@ export interface AnalysisResult {
   stylometrics?: StylometricProfile;
   sub_models?: SubModelScore[];
   propaganda_techniques?: PropagandaTechnique[];
+  scam_shield?: ScamShieldResult;
   explanation: string;
   top_features: FeatureContribution[];
   processing_time_ms: number;
   active_benchmark?: string;
+  detected_language?: 'en' | 'hi' | 'mr' | 'mixed';
+  ai_text_notice?: string;
 
-  // Multi-signal and in-text annotations
   multi_signal?: MultiSignalScores;
   annotated_spans?: TextAnnotationSpan[];
-
-  // Deep Study & Resources tailored to this analysis
   deep_study: DeepStudyReport;
 
-  // URL extraction info
   extraction?: {
     title?: string;
     author?: string;
     published?: string;
     source_domain?: string;
+    article_fetched?: boolean;
   };
   url_forensics?: UrlForensicMetrics;
 
-  // Image specific
   visual_score?: number;
   text_score?: number | null;
   has_ocr_text?: boolean;
   ocr_text?: string | null;
+  extracted_ocr_text?: string;
+  is_payment_receipt?: boolean;
   ocr_available?: boolean;
   forensic_findings?: string[];
   heatmap_base64?: string;
@@ -238,7 +369,6 @@ export interface AnalysisResult {
     size_kb: number;
   };
 
-  // Video specific
   frame_analysis?: {
     total_frames_analyzed: number;
     flagged_frames: number;
@@ -267,7 +397,6 @@ export interface AnalysisResult {
     height: number;
   };
 
-  // Audio specific
   audio_forensics?: AudioForensicMetrics;
 }
 
@@ -280,10 +409,9 @@ export interface FeedStats {
 
 export interface ModelMetadata {
   model_type: string;
-  accuracy_on_holdout: number;
-  training_examples: number;
-  vocabulary_size: number;
-  trained_at: string;
+  evaluation_scope: string;
+  rule_and_term_count: number;
+  updated_at: string;
   version: string;
 }
 
@@ -294,6 +422,7 @@ export interface FeedbackSubmission {
   input_mode: ClaimType;
   predicted_label: string;
   notes: string;
+  excerpt_preview?: string;
 }
 
 export interface LiveNewsItem {
@@ -315,4 +444,3 @@ export interface LiveNewsResponse {
   active_sources: string[];
   cached: boolean;
 }
-

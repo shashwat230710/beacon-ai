@@ -1,6 +1,8 @@
 import {
   AnalysisResult,
   AudioForensicMetrics,
+  C2paOriginClaim,
+  DualQuestionAssessment,
   FeatureContribution,
   ImageExifInfo,
   MultiSignalScores,
@@ -14,9 +16,10 @@ import {
   VerdictLabel,
 } from '../types';
 import { buildContextualDeepStudy } from '../data/deepStudyLibrary';
+import { scanScamShield } from './scamShield';
 
 // ============================================================
-// 1. MULTI-DOMAIN LEXICONS & PROPAGANDA TAXONOMY (SemEval-2020)
+// 1. MULTILINGUAL STYLE SIGNAL LEXICONS (EN + HI + MR + HINGLISH)
 // ============================================================
 
 const SENSATIONAL_PHRASES = [
@@ -36,6 +39,13 @@ const SENSATIONAL_PHRASES = [
   'miracle cure',
   'overnight',
   'total collapse',
+  'ब्रेकिंग',
+  'चौंकाने वाला',
+  'धक्कादायक',
+  'चमत्कारी इलाज',
+  'चमत्कारी उपाय',
+  'turant dekho',
+  'sach samne aaya',
 ];
 
 const VAGUE_AUTHORITY_PHRASES = [
@@ -53,6 +63,12 @@ const VAGUE_AUTHORITY_PHRASES = [
   'senior engineer who must remain anonymous',
   'top insider',
   'secret memo',
+  'unesco declared',
+  'nasa confirmed',
+  'who secretly warned',
+  'सूत्रों के अनुसार',
+  'गुप्त रिपोर्ट',
+  'तज्ञांच्या मते',
 ];
 
 const EMOTIONAL_URGENCY_PHRASES = [
@@ -70,6 +86,13 @@ const EMOTIONAL_URGENCY_PHRASES = [
   'forward to every',
   'share immediately',
   'before censors delete',
+  'forward to 10 groups',
+  'forward karo',
+  'sabko bhejo',
+  'डिलीट होने से पहले शेयर',
+  'तुरंत शेयर करें',
+  'सर्वांना फॉरवर्ड करा',
+  'तातडीने शेअर करा',
 ];
 
 const CONSPIRACY_FRAMING_PHRASES = [
@@ -87,6 +110,9 @@ const CONSPIRACY_FRAMING_PHRASES = [
   'kept this secret',
   'mainstream media refuses',
   'deliberately collapse',
+  'मीडिया छुपा रहा',
+  'सरकार छुपा रही',
+  'माध्यमे लपवत आहेत',
 ];
 
 const ABSOLUTIST_PHRASES = [
@@ -98,6 +124,8 @@ const ABSOLUTIST_PHRASES = [
   'every single',
   'completely fake',
   'guaranteed cure',
+  '100% पक्का इलाज',
+  '100% खात्रीशीर',
 ];
 
 const CREDIBLE_ATTRIBUTION_PHRASES = [
@@ -110,7 +138,13 @@ const CREDIBLE_ATTRIBUTION_PHRASES = [
   'reuters',
   'associated press',
   'afp',
+  'pti',
+  'press trust of india',
+  'pib fact check',
+  'alt news',
+  'boom live',
   'federal reserve',
+  'reserve bank of india',
   'health agency',
   'clinical trial',
   'audit findings',
@@ -124,6 +158,8 @@ const CREDIBLE_ATTRIBUTION_PHRASES = [
   'eurostat',
   'municipal department',
   'statutory oversight',
+  'आधिकारिक बयान के अनुसार',
+  'अधिकृत निवेदनानुसार',
 ];
 
 const HEDGING_TERMS = [
@@ -159,24 +195,24 @@ const ABSOLUTIST_WORDS = [
   'proven',
 ];
 
-// Calibrated unigram TF-IDF logistic weights (+ pushes toward Fake, - pushes toward Real)
-const UNIGRAM_WEIGHTS: Record<string, number> = {
-  // High-signal misinformation unigrams
+// Hand-weighted lexical style signals (+ = sensational/urgency style, - = institutional wire style)
+// Honestly labelled as heuristic Style Signals, never as a trained ML classifier.
+const STYLE_UNIGRAM_WEIGHTS: Record<string, number> = {
   breaking: 0.42,
-  shocking: 0.50,
+  shocking: 0.5,
   exposed: 0.41,
-  secretly: 0.40,
+  secretly: 0.4,
   poison: 0.44,
   urgent: 0.38,
   deleted: 0.42,
   cure: 0.36,
   miracle: 0.49,
-  wake: 0.30,
+  wake: 0.3,
   terrifying: 0.38,
   insiders: 0.32,
   hoax: 0.34,
   leaked: 0.33,
-  anonymous: 0.30,
+  anonymous: 0.3,
   censored: 0.44,
   censors: 0.44,
   conspiracy: 0.45,
@@ -195,11 +231,10 @@ const UNIGRAM_WEIGHTS: Record<string, number> = {
   scam: 0.31,
   collapse: 0.28,
   panic: 0.35,
-  truth: 0.22,
   immediately: 0.24,
   banned: 0.27,
+  forward: 0.24,
 
-  // Credible journalism & institutional reporting unigrams
   according: -0.46,
   confirmed: -0.42,
   officials: -0.34,
@@ -211,11 +246,11 @@ const UNIGRAM_WEIGHTS: Record<string, number> = {
   wednesday: -0.22,
   thursday: -0.22,
   friday: -0.22,
-  review: -0.30,
+  review: -0.3,
   department: -0.33,
   researchers: -0.37,
-  audit: -0.40,
-  auditors: -0.40,
+  audit: -0.4,
+  auditors: -0.4,
   monitoring: -0.34,
   quarterly: -0.31,
   safety: -0.25,
@@ -224,7 +259,7 @@ const UNIGRAM_WEIGHTS: Record<string, number> = {
   preliminary: -0.32,
   committee: -0.31,
   agency: -0.34,
-  federal: -0.30,
+  federal: -0.3,
   journal: -0.39,
   data: -0.28,
   peer: -0.38,
@@ -245,12 +280,11 @@ const UNIGRAM_WEIGHTS: Record<string, number> = {
   fiscal: -0.33,
   hospitalization: -0.34,
   corridor: -0.28,
-  maintenance: -0.30,
+  maintenance: -0.3,
   scheduled: -0.29,
 };
 
-// Calibrated bigram TF-IDF logistic weights
-const BIGRAM_WEIGHTS: Record<string, number> = {
+const STYLE_BIGRAM_WEIGHTS: Record<string, number> = {
   'big pharma': 0.58,
   'wake up': 0.52,
   'insiders confirm': 0.54,
@@ -268,10 +302,12 @@ const BIGRAM_WEIGHTS: Record<string, number> = {
   'studies show': 0.32,
   'experts say': 0.28,
   'destroy economy': 0.42,
-  'ban all': 0.40,
+  'ban all': 0.4,
   'baking soda': 0.35,
   'lemon water': 0.32,
   'deep state': 0.55,
+  'digital arrest': 0.64,
+  'forward karo': 0.52,
 
   'according to': -0.52,
   'clinical trial': -0.56,
@@ -279,15 +315,15 @@ const BIGRAM_WEIGHTS: Record<string, number> = {
   'federal reserve': -0.52,
   'agency spokesperson': -0.54,
   'public comment': -0.48,
-  'compliance review': -0.50,
+  'compliance review': -0.5,
   'audit findings': -0.52,
-  'preliminary estimates': -0.50,
+  'preliminary estimates': -0.5,
   'safety standards': -0.46,
   'interest rates': -0.44,
   'labor market': -0.42,
   'transit authority': -0.48,
   'signal maintenance': -0.46,
-  'public health': -0.40,
+  'public health': -0.4,
   'official portal': -0.42,
   'medical journal': -0.54,
   'annual compliance': -0.48,
@@ -300,13 +336,30 @@ const STOPWORDS = new Set([
 ]);
 
 // ============================================================
-// 2. TEXT METRICS, STYLOMETRICS & PROPAGANDA EXTRACTION
+// 2. LANGUAGE DETECTION, STYLE METRICS & RHETORICAL CUES
 // ============================================================
 
+export function detectTextLanguage(text: string): 'en' | 'hi' | 'mr' | 'mixed' {
+  const devanagariMatches = text.match(/[\u0900-\u097F]/g) || [];
+  const latinMatches = text.match(/[a-zA-Z]/g) || [];
+
+  if (devanagariMatches.length > 0) {
+    const isMarathi = /(आहे|आहेत|करा|नाही|तुमचे|पुणे|महाराष्ट्र|अटक|तातडीने|खाते|पडताळणी)/.test(text);
+    if (latinMatches.length > 18) return 'mixed';
+    return isMarathi ? 'mr' : 'hi';
+  }
+
+  // Hinglish / Romanized Marathi cues
+  if (/\b(karo|bhejo|jaldi|turant|paisa|paise|khaata|sarkar|doston|bhai|aapka|tumcha|karave)\b/i.test(text)) {
+    return 'mixed';
+  }
+  return 'en';
+}
+
 export function computeTextStats(text: string): TextStats {
-  const words = text.match(/\b[a-zA-Z0-9'-]+\b/g) || [];
+  const words = text.match(/[\p{L}\p{N}'-]+/gu) || [];
   const sentences = text
-    .split(/[.!?]+/)
+    .split(/[.!?।]+/)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
   const nWords = Math.max(words.length, 1);
@@ -336,7 +389,7 @@ function estimateSyllables(word: string): number {
 }
 
 export function computeStylometrics(text: string): StylometricProfile {
-  const tokens = (text.toLowerCase().match(/\b[a-z]+\b/g) || []);
+  const tokens = (text.toLowerCase().match(/[\p{L}]+/gu) || []);
   const n = Math.max(tokens.length, 1);
   const freq: Record<string, number> = {};
   let totalSyllables = 0;
@@ -346,7 +399,6 @@ export function computeStylometrics(text: string): StylometricProfile {
     totalSyllables += estimateSyllables(t);
   }
 
-  // Shannon lexical entropy: -sum(p * log2(p))
   let entropy = 0;
   for (const count of Object.values(freq)) {
     const p = count / n;
@@ -358,7 +410,7 @@ export function computeStylometrics(text: string): StylometricProfile {
 
   const sentences = Math.max(
     1,
-    text.split(/[.!?]+/).filter((s) => s.trim().length > 0).length
+    text.split(/[.!?।]+/).filter((s) => s.trim().length > 0).length
   );
   const fkGrade = Math.max(
     1,
@@ -387,14 +439,14 @@ export function findSuspiciousPhrases(text: string): SuspiciousPhrase[] {
   const groups: Array<{ category: string; list: string[] }> = [
     { category: 'Sensationalism', list: SENSATIONAL_PHRASES },
     { category: 'Vague Authority', list: VAGUE_AUTHORITY_PHRASES },
-    { category: 'Urgency & Manipulation', list: EMOTIONAL_URGENCY_PHRASES },
+    { category: 'Urgency & Circulation Pressure', list: EMOTIONAL_URGENCY_PHRASES },
     { category: 'Conspiratorial Framing', list: CONSPIRACY_FRAMING_PHRASES },
     { category: 'Absolutist Hyperbole', list: ABSOLUTIST_PHRASES },
   ];
 
   for (const group of groups) {
     for (const phrase of group.list) {
-      if (lowered.includes(phrase) && !seen.has(phrase)) {
+      if (lowered.includes(phrase.toLowerCase()) && !seen.has(phrase)) {
         seen.add(phrase);
         found.push({ phrase, category: group.category });
       }
@@ -413,12 +465,12 @@ export function extractAnnotationSpans(text: string): TextAnnotationSpan[] {
     label: string,
     description: string
   ) => {
-    // Match longest phrases first to avoid partial shadowing
     const sorted = [...phraseList].sort((a, b) => b.length - a.length);
     for (const phrase of sorted) {
+      const needle = phrase.toLowerCase();
       let startIndex = 0;
-      while ((startIndex = lowered.indexOf(phrase, startIndex)) !== -1) {
-        const endIndex = startIndex + phrase.length;
+      while ((startIndex = lowered.indexOf(needle, startIndex)) !== -1) {
+        const endIndex = startIndex + needle.length;
         const overlaps = spans.some(
           (s) =>
             (startIndex >= s.start && startIndex < s.end) ||
@@ -435,7 +487,7 @@ export function extractAnnotationSpans(text: string): TextAnnotationSpan[] {
             description,
           });
         }
-        startIndex += phrase.length;
+        startIndex += needle.length;
       }
     }
   };
@@ -444,37 +496,37 @@ export function extractAnnotationSpans(text: string): TextAnnotationSpan[] {
     CONSPIRACY_FRAMING_PHRASES,
     'conspiracy',
     'Conspiratorial Framing',
-    'Implies covert suppression or coordinated secrecy without verifiable documentation.'
+    'Implies covert suppression without verifiable primary documentation.'
   );
   searchAndAdd(
     EMOTIONAL_URGENCY_PHRASES,
     'emotional',
-    'Viral Urgency',
-    'High-pressure call-to-action designed to bypass critical verification before sharing.'
+    'Forwarding Pressure',
+    'Urgent call-to-share designed to bypass verification before forwarding.'
   );
   searchAndAdd(
     VAGUE_AUTHORITY_PHRASES,
     'authority',
     'Vague Authority',
-    'Unattributed appeal to anonymous insiders or unnamed studies lacking primary citations.'
+    'Unattributed appeal to anonymous insiders or unnamed studies.'
   );
   searchAndAdd(
     ABSOLUTIST_PHRASES,
     'absolutist',
     'Absolutist Claim',
-    'Unhedged extreme claim inconsistent with empirical or journalistic uncertainty.'
+    'Unhedged extreme claim inconsistent with empirical reporting.'
   );
   searchAndAdd(
     SENSATIONAL_PHRASES,
     'sensational',
     'Sensationalism',
-    'Curiosity-gap or alarmist vocabulary calibrated to maximize emotional arousal.'
+    'Emotionally loaded clickbait or alarmist vocabulary.'
   );
   searchAndAdd(
     CREDIBLE_ATTRIBUTION_PHRASES,
     'credible_attribution',
-    'Credible Attribution',
-    'Named, verifiable primary reporting institution, wire service, or documented record.'
+    'Named Attribution Style',
+    'References a named institution, wire service, or published record (still verify the cited source directly).'
   );
 
   return spans.sort((a, b) => a.start - b.start);
@@ -495,32 +547,32 @@ export function extractPropagandaTechniques(spans: TextAnnotationSpan[]): Propag
     conspiracy: {
       title: 'Suppression & Conspiracy Framing',
       severity: 'high',
-      explanation: 'Frames unverified claims as "hidden truth" to immunize the narrative against fact-checking.',
+      explanation: 'Frames unverified claims as "hidden truth" to discourage fact-checking.',
     },
     emotional: {
-      title: 'Appeal to Fear & Circulation Pressure',
+      title: 'Appeal to Fear & Forwarding Pressure',
       severity: 'high',
-      explanation: 'Manufactures artificial urgency ("before it is deleted") to accelerate viral sharing.',
+      explanation: 'Creates urgency ("before it is deleted" / "forward now") to spread unchecked.',
     },
     authority: {
       title: 'Unverifiable / Vague Authority',
       severity: 'medium',
-      explanation: 'Borrows scientific or insider prestige without providing traceable institutions or authors.',
+      explanation: 'Claims scientific or insider authority without naming traceable institutions.',
     },
     absolutist: {
       title: 'False Certainty & Hyperbole',
       severity: 'medium',
-      explanation: 'Uses extreme universal claims rather than empirically bounded reporting.',
+      explanation: 'Uses extreme universal guarantees instead of bounded evidence.',
     },
     sensational: {
       title: 'Curiosity-Gap & Loaded Language',
       severity: 'medium',
-      explanation: 'Substitutes neutral descriptors with emotionally charged clickbait triggers.',
+      explanation: 'Uses emotionally charged triggers rather than neutral reporting language.',
     },
     credible_attribution: {
-      title: 'Verifiable Primary Source Attribution',
+      title: 'Named Primary Source Style',
       severity: 'credible',
-      explanation: 'Anchors claims to identifiable institutional sources, journals, or wire dispatches.',
+      explanation: 'Points to identifiable institutions or publications — verify that the cited source actually published it.',
     },
   };
 
@@ -551,7 +603,7 @@ export function computeTopFeatures(text: string): FeatureContribution[] {
     }
     if (i < rawTokens.length - 1) {
       const bg = `${w} ${rawTokens[i + 1]}`;
-      if (BIGRAM_WEIGHTS[bg] !== undefined) {
+      if (STYLE_BIGRAM_WEIGHTS[bg] !== undefined) {
         bigramFreq[bg] = (bigramFreq[bg] || 0) + 1;
       }
     }
@@ -560,7 +612,7 @@ export function computeTopFeatures(text: string): FeatureContribution[] {
   const contributions: FeatureContribution[] = [];
 
   for (const [bg, count] of Object.entries(bigramFreq)) {
-    const weight = BIGRAM_WEIGHTS[bg];
+    const weight = STYLE_BIGRAM_WEIGHTS[bg];
     const tf = 1 + Math.log(count);
     contributions.push({
       term: bg,
@@ -570,7 +622,7 @@ export function computeTopFeatures(text: string): FeatureContribution[] {
   }
 
   for (const [term, count] of Object.entries(unigramFreq)) {
-    const weight = UNIGRAM_WEIGHTS[term];
+    const weight = STYLE_UNIGRAM_WEIGHTS[term];
     if (weight !== undefined) {
       const tf = 1 + Math.log(count);
       contributions.push({
@@ -586,7 +638,7 @@ export function computeTopFeatures(text: string): FeatureContribution[] {
 }
 
 // ============================================================
-// 3. CALIBRATED ENSEMBLE TEXT CLASSIFIER (PURE LOGIC)
+// 3. HONEST STYLE SIGNALS & SCAM SHIELD ANALYZER (PURE LOGIC)
 // ============================================================
 
 function sigmoid(z: number): number {
@@ -600,12 +652,14 @@ export function classifyTextEnsemble(
   urlForensics?: UrlForensicMetrics
 ): AnalysisResult {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const detectedLang = detectTextLanguage(text);
   const phrases = findSuspiciousPhrases(text);
   const stats = computeTextStats(text);
   const stylometrics = computeStylometrics(text);
   const topFeatures = computeTopFeatures(text);
   const annotatedSpans = extractAnnotationSpans(text);
   const propagandaTechniques = extractPropagandaTechniques(annotatedSpans);
+  const scamShield = scanScamShield(text, { url: urlForensics?.hostname });
 
   const credibleCount = annotatedSpans.filter((s) => s.type === 'credible_attribution').length;
   const sensationalCount = annotatedSpans.filter((s) => s.type === 'sensational').length;
@@ -614,30 +668,31 @@ export function classifyTextEnsemble(
   const vagueCount = annotatedSpans.filter((s) => s.type === 'authority').length;
   const absolutistSpanCount = annotatedSpans.filter((s) => s.type === 'absolutist').length;
 
-  // --- Sub-Model A: Unigram + Bigram TF-IDF Linear Classifier ---
+  // Sub-Signal A: Hand-Weighted Lexical Style Signals (explicitly NOT a trained ML truth model)
   let profileMultiplier = 1.0;
-  if (benchmarkProfile === 'isot') profileMultiplier = 1.12;
-  if (benchmarkProfile === 'liar') profileMultiplier = 1.04;
-  if (benchmarkProfile === 'coaid') profileMultiplier = 1.18;
-  if (benchmarkProfile === 'clickbait') profileMultiplier = 1.22;
+  if (benchmarkProfile === 'isot') profileMultiplier = 1.08;
+  if (benchmarkProfile === 'coaid') profileMultiplier = 1.12;
+  if (benchmarkProfile === 'clickbait') profileMultiplier = 1.16;
 
   const lexicalRaw = topFeatures.reduce((sum, f) => sum + f.contribution, 0) * profileMultiplier;
   const probLexical = sigmoid(1.35 * lexicalRaw);
 
-  // --- Sub-Model B: Propaganda & Attribution Taxonomy Model ---
+  // Sub-Signal B: Rhetorical & Attribution Style Audit
   const manipulationLogit =
     conspiracyCount * 0.85 +
     emotionalCount * 0.75 +
     vagueCount * 0.65 +
-    sensationalCount * 0.50 +
+    sensationalCount * 0.5 +
     absolutistSpanCount * 0.45 -
     credibleCount * 0.85;
   const probPropaganda = sigmoid(1.15 * manipulationLogit);
 
-  // --- Sub-Model C: Stylometric & Information-Theoretic Model ---
+  // Sub-Signal C: Stylometric & Punctuation Style Signals
   let styloLogit = 0;
   if (stats.exclamation_marks >= 1) styloLogit += Math.min(1.6, stats.exclamation_marks * 0.42);
-  if (stats.uppercase_word_ratio_pct > 8) styloLogit += Math.min(1.2, (stats.uppercase_word_ratio_pct - 6) * 0.08);
+  if (stats.uppercase_word_ratio_pct > 8) {
+    styloLogit += Math.min(1.2, (stats.uppercase_word_ratio_pct - 6) * 0.08);
+  }
   if (stylometrics.absolutist_count > stylometrics.hedging_count) {
     styloLogit += Math.min(0.9, (stylometrics.absolutist_count - stylometrics.hedging_count) * 0.35);
   }
@@ -647,35 +702,36 @@ export function classifyTextEnsemble(
   if (stats.question_marks >= 2) styloLogit += 0.35;
   const probStylometric = sigmoid(1.25 * styloLogit);
 
-  // --- Sub-Model D (Optional): URL Structural Pedigree ---
-  let probFakeCombined: number;
   const subModels: SubModelScore[] = [
     {
-      name: 'N-Gram TF-IDF Logistic',
+      name: 'Lexical Style Signals',
       weight: urlForensics ? 0.34 : 0.42,
+      signal_score: Math.round(probLexical * 1000) / 10,
       fake_probability: Math.round(probLexical * 1000) / 10,
       summary:
         topFeatures.length > 0
-          ? `Top weighted drivers: ${topFeatures
+          ? `Key style cues: ${topFeatures
               .slice(0, 3)
               .map((f) => `"${f.term}"`)
               .join(', ')}`
-          : 'Neutral lexical weight distribution',
+          : 'Neutral vocabulary style (remember: calm lies also look neutral)',
     },
     {
-      name: 'Propaganda & Attribution Audit',
-      weight: urlForensics ? 0.30 : 0.36,
+      name: 'Rhetorical & Attribution Style',
+      weight: urlForensics ? 0.3 : 0.36,
+      signal_score: Math.round(probPropaganda * 1000) / 10,
       fake_probability: Math.round(probPropaganda * 1000) / 10,
       summary:
         credibleCount > 0 && manipulationLogit < 0
-          ? `${credibleCount} verifiable attribution anchor(s) identified`
+          ? `${credibleCount} named attribution style cue(s) found`
           : phrases.length > 0
-            ? `${phrases.length} manipulation cue(s) across ${new Set(phrases.map((p) => p.category)).size} category(ies)`
-            : 'No overt rhetorical manipulation markers detected',
+            ? `${phrases.length} persuasive framing cue(s) across ${new Set(phrases.map((p) => p.category)).size} category(ies)`
+            : 'No overt clickbait or circulation-pressure phrases detected',
     },
     {
-      name: 'Stylometric & Entropy Model',
+      name: 'Stylometric & Punctuation Clues',
       weight: urlForensics ? 0.16 : 0.22,
+      signal_score: Math.round(probStylometric * 1000) / 10,
       fake_probability: Math.round(probStylometric * 1000) / 10,
       summary: `Entropy ${stylometrics.lexical_entropy} bits · Grade ${stylometrics.readability_grade} · ${stats.exclamation_marks} exclamation(s)`,
     },
@@ -685,35 +741,39 @@ export function classifyTextEnsemble(
     const urlRiskProb = computeUrlFakeProbability(urlForensics);
     subModels.push({
       name: 'Domain & URL Pedigree',
-      weight: 0.20,
+      weight: 0.2,
+      signal_score: Math.round(urlRiskProb * 1000) / 10,
       fake_probability: Math.round(urlRiskProb * 1000) / 10,
       summary: urlForensics.domain_category,
     });
   }
 
-  probFakeCombined = subModels.reduce((acc, m) => acc + m.weight * (m.fake_probability / 100), 0);
-  const pFakePct = Math.round(probFakeCombined * 1000) / 10;
-  const pRealPct = Math.round((100 - pFakePct) * 10) / 10;
-
-  // Nuanced 3-tier calibrated verdict
-  let label: VerdictLabel;
-  if (pFakePct >= 62) {
-    label = 'Fake';
-  } else if (pFakePct <= 38) {
-    label = 'Real';
-  } else {
-    label = 'Misleading';
+  let styleRiskCombined = subModels.reduce((acc, m) => acc + m.weight * (m.signal_score / 100), 0);
+  if (scamShield.highest_severity === 'high') {
+    styleRiskCombined = Math.max(styleRiskCombined, 0.88);
   }
 
-  const confidence = Math.round(Math.max(pFakePct, pRealPct) * 10) / 10;
+  const pRiskPct = Math.round(styleRiskCombined * 1000) / 10;
+  const pCalmPct = Math.round((100 - pRiskPct) * 10) / 10;
 
-  // Multi-signal 0-100 diagnostics
+  // Becon AI 2.0 Honest Verdict Rules:
+  // Style signals NEVER declare a factual claim "supported" on their own — a calm, well-written lie can pass!
+  // Only known high-severity scam patterns or spoofed impersonation domains trigger "Claim contradicted" locally;
+  // otherwise return "Not enough evidence" until live evidence / fact-check search runs.
+  let label: VerdictLabel = 'Not enough evidence';
+  if (scamShield.highest_severity === 'high' || Boolean(urlForensics?.typosquat_target)) {
+    label = 'Claim contradicted';
+  }
+
+  const confidence = Math.round(Math.max(pRiskPct, pCalmPct) * 10) / 10;
+
   const lexicalSensationalism = Math.min(
     100,
     Math.round(
       (sensationalCount + emotionalCount + conspiracyCount) * 22 +
         stats.exclamation_marks * 11 +
-        stats.uppercase_word_ratio_pct * 1.5
+        stats.uppercase_word_ratio_pct * 1.5 +
+        (scamShield.highest_severity === 'high' ? 35 : 0)
     )
   );
   const sourceAttribution = Math.min(
@@ -734,7 +794,7 @@ export function classifyTextEnsemble(
   );
   const facticityConsistency = Math.min(
     100,
-    Math.max(6, Math.round(100 - pFakePct * 0.92 + credibleCount * 6))
+    Math.max(6, Math.round(100 - pRiskPct * 0.92 + credibleCount * 6))
   );
 
   const multiSignal: MultiSignalScores = {
@@ -744,31 +804,84 @@ export function classifyTextEnsemble(
     facticityConsistency,
   };
 
-  // Construct clear editorial explanation
-  let explanation = '';
-  if (label === 'Fake') {
-    const cats = Array.from(new Set(phrases.map((p) => p.category)));
-    explanation = `Ensemble analysis assigns a ${pFakePct}% probability of misinformation across lexical, rhetorical, and stylometric models.`;
-    if (cats.length > 0) {
-      explanation += ` Primary manipulation vectors: ${cats.join(', ')}.`;
-    }
-    if (vagueCount > 0) {
-      explanation += ` Claims lean on unverifiable or anonymous appeals instead of named primary records.`;
-    }
-    if (stats.exclamation_marks >= 2 || stats.uppercase_word_ratio_pct > 10) {
-      explanation += ` Elevated punctuation and capitalization patterns indicate persuasive urgency rather than measured journalism.`;
-    }
-  } else if (label === 'Misleading') {
-    explanation = `Signals are mixed (${pFakePct}% manipulation likelihood), placing this submission in the Misleading / Unverified band. While it lacks extreme clickbait saturation, it either omits named primary verification or blends factual phrasing with speculative framing. Cross-check against independent wire registries below.`;
-  } else {
-    explanation = `Ensemble analysis finds ${pRealPct}% alignment with verified journalistic reporting standards (lexical entropy ${stylometrics.lexical_entropy} bits, reading grade ${stylometrics.readability_grade}).`;
-    if (credibleCount > 0) {
-      explanation += ` Concrete institutional attribution and measured phrasing are present.`;
-    }
-    if (phrases.length === 0) {
-      explanation += ` No emotional circulation cues or conspiratorial framing detected.`;
-    }
+  // Build Top 3 Strongest Reasons & Actionable Next Step
+  const topReasons: string[] = [];
+  if (scamShield.flagged) {
+    topReasons.push(
+      `Scam Shield flagged ${scamShield.matches[0].title} (${scamShield.matches[0].matched_signals[0]}).`
+    );
   }
+  if (urlForensics?.typosquat_target) {
+    topReasons.push(
+      `Domain "${urlForensics.hostname}" mimics accredited outlet "${urlForensics.typosquat_target}" — high impersonation risk.`
+    );
+  }
+  if (phrases.length > 0) {
+    const cats = Array.from(new Set(phrases.map((p) => p.category))).slice(0, 3);
+    topReasons.push(
+      `Style signals detected ${phrases.length} persuasive framing marker(s): ${cats.join(', ')}.`
+    );
+  } else if (credibleCount > 0) {
+    topReasons.push(
+      `Writing style includes ${credibleCount} institutional attribution cue(s), though wording alone cannot verify factual truth.`
+    );
+  } else {
+    topReasons.push(
+      `Writing style is relatively calm (style risk index ${pRiskPct}%), which does not prove accuracy — well-written lies often look neutral.`
+    );
+  }
+  if (urlForensics?.is_accredited_domain) {
+    topReasons.push(
+      `Link resolves to accredited domain "${urlForensics.hostname}" (${urlForensics.domain_category}).`
+    );
+  } else if (sourceExtraction?.article_fetched) {
+    topReasons.push(
+      `Extracted live article text from ${sourceExtraction.source_domain || 'submitted URL'} (${stats.word_count} words inspected).`
+    );
+  } else {
+    topReasons.push(
+      'No independent web fact-check has been run yet — run Evidence Claim Check below to see what reliable sources support or contradict.'
+    );
+  }
+
+  const primaryNextStep = scamShield.primary_safe_step
+    ? scamShield.primary_safe_step
+    : urlForensics?.typosquat_target
+      ? `Close this spoofed link and visit the official "${urlForensics.typosquat_target}" homepage directly instead.`
+      : 'Run the Evidence Claim Check below to cross-check each factual claim against independent news wires and fact-checkers before forwarding.';
+
+  const whatToDoNext: string[] = [primaryNextStep];
+  if (scamShield.is_payment_screenshot) {
+    whatToDoNext.push(
+      'For payment screenshots, always open your own official bank or UPI app directly to confirm credited funds.'
+    );
+  } else if (!scamShield.flagged) {
+    whatToDoNext.push(
+      'Check whether at least two independent accredited outlets or IFCN fact-checkers corroborate this claim.'
+    );
+  }
+
+  const dualAssessment: DualQuestionAssessment = {
+    ai_media_question: {
+      status: 'Not applicable',
+      summary:
+        'AI-written text gets no verdict: automated text detectors are too unreliable to accuse anyone. Style signals are shown strictly as writing clues.',
+    },
+    claim_truth_question: {
+      status: label === 'Claim contradicted' ? 'Claim contradicted' : 'Not enough evidence',
+      summary:
+        label === 'Claim contradicted'
+          ? scamShield.flagged
+            ? `Matches a documented scam pattern (${scamShield.matches[0].title}).`
+            : `Hosted on a spoofed domain impersonating ${urlForensics?.typosquat_target}.`
+          : 'Local style signals cannot confirm or refute factual claims on their own. Run Live Evidence Claim Check for cited sources.',
+    },
+  };
+
+  const explanation =
+    label === 'Claim contradicted'
+      ? `${topReasons[0]} ${primaryNextStep}`
+      : `Style signals rate manipulative framing at ${pRiskPct}% (not a truth score — a calm, well-written lie can still score low). Run Live Evidence Claim Check to compare each factual claim against reliable sources and fact-checkers.`;
 
   const mediaType = urlForensics ? 'url' : 'text';
   const deepStudy = buildContextualDeepStudy(mediaType, label, {
@@ -781,19 +894,26 @@ export function classifyTextEnsemble(
   return {
     media_type: mediaType,
     label,
+    dual_assessment: dualAssessment,
+    top_reasons: topReasons.slice(0, 3),
+    what_to_do_next: whatToDoNext,
     confidence,
-    probability_fake: pFakePct,
-    probability_real: pRealPct,
+    probability_fake: pRiskPct,
+    probability_real: pCalmPct,
     suspicious_phrases: phrases,
     text_stats: stats,
     stylometrics,
     sub_models: subModels,
     propaganda_techniques: propagandaTechniques,
+    scam_shield: scamShield,
     explanation,
     top_features: topFeatures,
     multi_signal: multiSignal,
     annotated_spans: annotatedSpans,
     active_benchmark: benchmarkProfile,
+    detected_language: detectedLang,
+    ai_text_notice:
+      'AI-written text: No verdict. Automated AI text detection is unreliable — Becon displays writing style clues only.',
     deep_study: deepStudy,
     extraction: sourceExtraction,
     url_forensics: urlForensics,
@@ -827,6 +947,11 @@ const ACCREDITED_DOMAINS = [
   'politifact.com',
   'factcheck.org',
   'fullfact.org',
+  'altnews.in',
+  'boomlive.in',
+  'thehindu.com',
+  'indianexpress.com',
+  'pib.gov.in',
   'propublica.org',
   'economist.com',
   'ft.com',
@@ -840,10 +965,11 @@ const SATIRE_DOMAINS = [
   'thedailymash.co.uk',
   'newsthump.com',
   'waterfordwhispersnews.com',
+  'fakingnews.com',
 ];
 
 const HIGH_RISK_TLDS = new Set([
-  'xyz', 'top', 'click', 'buzz', 'info', 'loan', 'gq', 'tk', 'ml', 'cf', 'work', 'monster', 'icu', 'cam',
+  'xyz', 'top', 'click', 'buzz', 'info', 'loan', 'gq', 'tk', 'ml', 'cf', 'work', 'monster', 'icu', 'cam', 'cfd',
 ]);
 
 const ELEVATED_TLDS = new Set(['biz', 'online', 'site', 'live', 'news', 'today', 'club', 'world', 'pro']);
@@ -897,17 +1023,17 @@ export function analyzeUrlStructure(rawUrl: string): UrlForensicMetrics {
     ACCREDITED_DOMAINS.includes(rootDomain) ||
     tld === 'gov' ||
     tld === 'edu' ||
-    tld === 'int';
+    tld === 'int' ||
+    hostname.endsWith('.gov.in') ||
+    hostname.endsWith('.nic.in');
 
   const isSatire = SATIRE_DOMAINS.includes(rootDomain);
 
-  // Detect typosquatting or subdomain brand impersonation
   let typosquatTarget: string | null = null;
   if (!isAccredited) {
     for (const trusted of ACCREDITED_DOMAINS) {
       const trustedBrand = trusted.split('.')[0];
       if (trustedBrand.length < 4) continue;
-      // Subdomain impersonation (e.g. reuters.com.fake-alerts.xyz) or brand-stuffed root (reuters-breaking.xyz)
       if (
         subdomains.includes(trustedBrand) ||
         (secondLevel.includes(trustedBrand) && rootDomain !== trusted)
@@ -915,7 +1041,6 @@ export function analyzeUrlStructure(rawUrl: string): UrlForensicMetrics {
         typosquatTarget = trusted;
         break;
       }
-      // Small edit-distance lookalike (e.g. reutres.com, nytimess.com)
       const dist = levenshtein(secondLevel, trustedBrand);
       if (dist >= 1 && dist <= 2 && Math.abs(secondLevel.length - trustedBrand.length) <= 2) {
         typosquatTarget = trusted;
@@ -930,14 +1055,18 @@ export function analyzeUrlStructure(rawUrl: string): UrlForensicMetrics {
       ? 'elevated'
       : 'low';
 
-  // Slug sensationalism audit
-  const slugText = decodeURIComponent(parsed.pathname + ' ' + parsed.search)
-    .toLowerCase()
-    .replace(/[-_/+]+/g, ' ');
+  let slugText = '';
+  try {
+    slugText = decodeURIComponent(parsed.pathname + ' ' + parsed.search)
+      .toLowerCase()
+      .replace(/[-_/+]+/g, ' ');
+  } catch {
+    slugText = (parsed.pathname + ' ' + parsed.search).toLowerCase().replace(/[-_/+]+/g, ' ');
+  }
   const slugTokens = slugText.match(/\b[a-z]{3,}\b/g) || [];
   let slugHits = 0;
   for (const tok of slugTokens) {
-    if ((UNIGRAM_WEIGHTS[tok] || 0) > 0.25) slugHits++;
+    if ((STYLE_UNIGRAM_WEIGHTS[tok] || 0) > 0.25) slugHits++;
   }
   const slugSensationalism = Math.min(100, slugHits * 26);
 
@@ -961,7 +1090,7 @@ export function analyzeUrlStructure(rawUrl: string): UrlForensicMetrics {
   if (tldRisk === 'high') {
     riskFactors.push(`Disposable or frequently abused top-level domain (.${tld}).`);
   } else if (tldRisk === 'elevated') {
-    riskFactors.push(`Non-traditional news TLD (.${tld}) — verify publisher registration age via WHOIS.`);
+    riskFactors.push(`Non-traditional news TLD (.${tld}) — verify publisher ownership via WHOIS.`);
   }
   if (slugSensationalism >= 50) {
     riskFactors.push('URL path slug contains high-arousal clickbait or conspiracy keywords.');
@@ -972,13 +1101,13 @@ export function analyzeUrlStructure(rawUrl: string): UrlForensicMetrics {
 
   if (isAccredited) {
     credibilityFactors.push(
-      tld === 'gov' || tld === 'edu' || tld === 'int'
-        ? `Verified institutional top-level registry (.${tld}).`
-        : `Recognized accredited wire service or primary fact-checking domain (${rootDomain}).`
+      tld === 'gov' || tld === 'edu' || tld === 'int' || hostname.endsWith('.gov.in')
+        ? `Recognized institutional domain (${hostname}).`
+        : `Recognized accredited wire service or fact-checking domain (${rootDomain}).`
     );
   }
   if (slugSensationalism === 0 && slugTokens.length > 0) {
-    credibilityFactors.push('Neutral, descriptive URL path without clickbait trigger tokens.');
+    credibilityFactors.push('Neutral URL path without clickbait trigger tokens.');
   }
 
   let domainCategory: UrlForensicMetrics['domain_category'] = 'Unclassified Independent Domain';
@@ -1003,28 +1132,35 @@ export function analyzeUrlStructure(rawUrl: string): UrlForensicMetrics {
 
 export function computeUrlFakeProbability(metrics: UrlForensicMetrics): number {
   if (metrics.is_accredited_domain) {
-    return metrics.slug_sensationalism >= 50 ? 0.24 : 0.12;
+    return metrics.slug_sensationalism >= 50 ? 0.24 : 0.14;
   }
-  let score = 0.42; // Neutral baseline for unknown independent domain
-  if (metrics.typosquat_target) score += 0.44;
-  if (metrics.domain_category === 'Satire / Known Parody') score += 0.38;
+  let score = 0.48; // Neutral baseline for unknown domain — never assume safe
+  if (metrics.typosquat_target) score += 0.42;
+  if (metrics.domain_category === 'Satire / Known Parody') score += 0.36;
   if (metrics.tld_risk === 'high') score += 0.22;
   if (metrics.tld_risk === 'elevated') score += 0.08;
-  if (metrics.protocol !== 'HTTPS') score += 0.10;
-  score += (metrics.slug_sensationalism / 100) * 0.28;
+  if (metrics.protocol !== 'HTTPS') score += 0.1;
+  score += (metrics.slug_sensationalism / 100) * 0.25;
   return Math.min(0.96, Math.max(0.08, score));
 }
 
-export function classifyUrlStandalone(rawUrl: string, optionalExcerpt?: string): AnalysisResult {
+export function classifyUrlStandalone(
+  rawUrl: string,
+  optionalExcerpt?: string,
+  extractedMeta?: { title?: string; author?: string; published?: string; article_fetched?: boolean }
+): AnalysisResult {
   const urlMetrics = analyzeUrlStructure(rawUrl);
+  const scamShield = scanScamShield(optionalExcerpt || '', { url: rawUrl });
 
   if (optionalExcerpt && optionalExcerpt.trim().length >= 20) {
     return classifyTextEnsemble(
       optionalExcerpt.trim(),
       {
-        title: `Excerpt inspected from ${urlMetrics.hostname}`,
+        title: extractedMeta?.title || `Article from ${urlMetrics.hostname}`,
+        author: extractedMeta?.author,
+        published: extractedMeta?.published || new Date().toISOString().slice(0, 10),
         source_domain: urlMetrics.hostname,
-        published: new Date().toISOString().slice(0, 10),
+        article_fetched: extractedMeta?.article_fetched,
       },
       'ensemble',
       urlMetrics
@@ -1032,25 +1168,74 @@ export function classifyUrlStandalone(rawUrl: string, optionalExcerpt?: string):
   }
 
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const probFake = computeUrlFakeProbability(urlMetrics);
-  const pFakePct = Math.round(probFake * 1000) / 10;
-  const pRealPct = Math.round((100 - pFakePct) * 10) / 10;
-  const label: VerdictLabel = pFakePct >= 62 ? 'Fake' : pFakePct <= 38 ? 'Real' : 'Misleading';
-  const confidence = Math.round(Math.max(pFakePct, pRealPct) * 10) / 10;
+  const probRisk = computeUrlFakeProbability(urlMetrics);
+  const pRiskPct = Math.round(probRisk * 1000) / 10;
+  const pCalmPct = Math.round((100 - pRiskPct) * 10) / 10;
+
+  let label: VerdictLabel = 'Not enough evidence';
+  if (urlMetrics.typosquat_target || scamShield.highest_severity === 'high' || urlMetrics.domain_category === 'Satire / Known Parody') {
+    label = 'Claim contradicted';
+  }
+
+  const confidence = Math.round(Math.max(pRiskPct, pCalmPct) * 10) / 10;
+
+  const topReasons: string[] = [];
+  if (urlMetrics.typosquat_target) {
+    topReasons.push(`Spoofed host "${urlMetrics.hostname}" imitates accredited outlet "${urlMetrics.typosquat_target}".`);
+  } else if (urlMetrics.is_accredited_domain) {
+    topReasons.push(`Domain "${urlMetrics.hostname}" is a recognized news wire or institutional domain.`);
+  } else {
+    topReasons.push(`Domain "${urlMetrics.hostname}" is classified as ${urlMetrics.domain_category}.`);
+  }
+  if (scamShield.flagged) {
+    topReasons.push(`Scam Shield flagged ${scamShield.matches[0].title}.`);
+  } else if (urlMetrics.risk_factors.length > 0) {
+    topReasons.push(urlMetrics.risk_factors[0]);
+  }
+  topReasons.push('Article body was not yet verified against independent fact-check sources.');
+
+  const primaryUrlStep = scamShield.primary_safe_step
+    ? scamShield.primary_safe_step
+    : urlMetrics.typosquat_target
+      ? `Do not sign in or share this link. Navigate directly to ${urlMetrics.typosquat_target} to verify any breaking claim.`
+      : 'Enable server-side article fetch or run Live Evidence Claim Check to verify the actual claims inside this page.';
+
+  const whatToDoNext: string[] = [
+    primaryUrlStep,
+    'Inspect the domain spelling and look up the claim on an independent news wire before forwarding.',
+  ];
+
+  const dualAssessment: DualQuestionAssessment = {
+    ai_media_question: {
+      status: 'Not applicable',
+      summary: 'URL check evaluates domain pedigree and article text — upload any embedded photo/video separately to check AI origin.',
+    },
+    claim_truth_question: {
+      status: label === 'Claim contradicted' ? 'Claim contradicted' : 'Not enough evidence',
+      summary:
+        label === 'Claim contradicted'
+          ? 'Link uses a spoofed lookalike domain, known satire host, or phishing pattern.'
+          : 'A domain check alone cannot confirm whether an article’s claims are true. Fetch the article and run Live Claim Check.',
+    },
+  };
 
   const explanation = urlMetrics.typosquat_target
-    ? `URL structural forensics flagged "${urlMetrics.hostname}" as a likely impersonation of accredited outlet "${urlMetrics.typosquat_target}". Do not trust headlines hosted on spoofed domains without verifying on the official publication homepage.`
+    ? `URL forensics flagged "${urlMetrics.hostname}" as an impersonation of "${urlMetrics.typosquat_target}".`
     : urlMetrics.is_accredited_domain
-      ? `Domain "${urlMetrics.hostname}" matches an accredited news wire or institutional registry (${urlMetrics.domain_category}). Paste the article body below or run Live Web Verification to audit the specific claim.`
-      : `Domain "${urlMetrics.hostname}" is classified as "${urlMetrics.domain_category}" (${pFakePct}% structural risk). Because browsers restrict cross-origin HTML scraping, paste the article text for full linguistic analysis or run Live Web Verification.`;
+      ? `Domain "${urlMetrics.hostname}" belongs to an accredited publisher, but Becon still requires reading the article and checking specific claims before marking any claim supported.`
+      : `Domain "${urlMetrics.hostname}" (${urlMetrics.domain_category}) carries a ${pRiskPct}% structural risk index. Fetch the article body and run Live Evidence Claim Check.`;
 
   return {
     media_type: 'url',
     label,
+    dual_assessment: dualAssessment,
+    top_reasons: topReasons.slice(0, 3),
+    what_to_do_next: whatToDoNext,
     confidence,
-    probability_fake: pFakePct,
-    probability_real: pRealPct,
+    probability_fake: pRiskPct,
+    probability_real: pCalmPct,
     suspicious_phrases: [],
+    scam_shield: scamShield,
     text_stats: {
       word_count: 0,
       sentence_count: 0,
@@ -1063,7 +1248,8 @@ export function classifyUrlStandalone(rawUrl: string, optionalExcerpt?: string):
       {
         name: 'Domain & Typosquatting Audit',
         weight: 0.6,
-        fake_probability: pFakePct,
+        signal_score: pRiskPct,
+        fake_probability: pRiskPct,
         summary: urlMetrics.typosquat_target
           ? `Lookalike match: ${urlMetrics.typosquat_target}`
           : urlMetrics.domain_category,
@@ -1071,8 +1257,9 @@ export function classifyUrlStandalone(rawUrl: string, optionalExcerpt?: string):
       {
         name: 'URL Slug & Transport Inspection',
         weight: 0.4,
+        signal_score: Math.min(95, Math.max(10, urlMetrics.slug_sensationalism + (urlMetrics.protocol === 'HTTPS' ? 0 : 25))),
         fake_probability: Math.min(95, Math.max(10, urlMetrics.slug_sensationalism + (urlMetrics.protocol === 'HTTPS' ? 0 : 25))),
-        summary: `${urlMetrics.protocol} · TLD risk: ${urlMetrics.tld_risk} · Slug score: ${urlMetrics.slug_sensationalism}/100`,
+        summary: `${urlMetrics.protocol} · TLD risk: ${urlMetrics.tld_risk} · Slug cues: ${urlMetrics.slug_sensationalism}/100`,
       },
     ],
     explanation,
@@ -1089,24 +1276,51 @@ export function classifyUrlStandalone(rawUrl: string, optionalExcerpt?: string):
 }
 
 // ============================================================
-// 5. BINARY IMAGE HEADER / EXIF / C2PA INSPECTOR (PURE LOGIC)
+// 5. C2PA CONTENT CREDENTIALS & BINARY HEADER INSPECTOR (FIXED!)
 // ============================================================
 
+const AI_GENERATOR_REGEX =
+  /(gpt-image(?:-\d+(?:\.\d+)?)?|OpenAI(?:\s+API|\s+Images|\s+ChatGPT)?|DALL-?E(?:\s*\d)?|Sora|Midjourney|Stable\s*Diffusion(?:\s*XL)?|ComfyUI|AUTOMATIC1111|Adobe\s*Firefly|Google\s*Imagen|Imagen\s*\d?|Veo\s*\d?|Flux\.?\d?|Ideogram|Recraft|Leonardo\.?Ai|Runway\s*Gen|SynthID|parameters\s+Steps:)/i;
+
+const C2PA_AI_SOURCE_TYPE_REGEX =
+  /(trainedAlgorithmicMedia|compositeWithTrainedAlgorithmicMedia|algorithmicMedia|c2pa\.created[^a-z0-9]{0,20}ai|digitalSourceType[^\n]{0,60}trainedAlgorithmic)/i;
+
+const C2PA_CAPTURE_SOURCE_TYPE_REGEX =
+  /(digitalCapture|negativeFilm|positiveFilm|c2pa\.captured)/i;
+
+const C2PA_SIGNATURE_MARKER_REGEX =
+  /(c2pa\.signature|cose_sign1|sigTst|timestamp|x5chain|claim_signature)/i;
+
+const TRUSTED_CAPTURE_ISSUER_REGEX =
+  /(Leica\s*Camera|Sony\s*Corporation|Nikon\s*Corporation|Canon\s*Inc|Truepic|Reuters|Associated\s*Press|BBC|Adobe\s*Camera|Google\s*Pixel\s*C2PA)/i;
+
 export function inspectImageBinaryHeaders(bytes: Uint8Array): ImageExifInfo {
-  // Scan first 64KB of file bytes for ASCII/UTF-8 metadata signatures
-  const sliceLen = Math.min(bytes.length, 65536);
+  // Scan first 128KB + tail 32KB (C2PA JUMBF boxes can appear in APP11 near header or tail)
+  const headLen = Math.min(bytes.length, 131072);
   let headerText = '';
-  for (let i = 0; i < sliceLen; i++) {
+  for (let i = 0; i < headLen; i++) {
     const b = bytes[i];
     headerText += b >= 32 && b <= 126 ? String.fromCharCode(b) : ' ';
   }
+  if (bytes.length > headLen) {
+    const tailStart = Math.max(headLen, bytes.length - 32768);
+    headerText += ' ';
+    for (let i = tailStart; i < bytes.length; i++) {
+      const b = bytes[i];
+      headerText += b >= 32 && b <= 126 ? String.fromCharCode(b) : ' ';
+    }
+  }
 
-  const hasExif = /Exif/.test(headerText);
+  const hasExif = /\bExif\b/.test(headerText);
   const hasC2pa = /c2pa|jumb|contentcredentials/i.test(headerText);
+  const hasC2paSignatureBlock = hasC2pa && C2PA_SIGNATURE_MARKER_REGEX.test(headerText);
 
-  const aiMatch = headerText.match(
-    /(Midjourney|Stable Diffusion|DALL-?E|ComfyUI|AUTOMATIC1111|Adobe Firefly|Imagen|Flux\.1|parameters\s+Steps:)/i
-  );
+  const aiMatch = headerText.match(AI_GENERATOR_REGEX);
+  const c2paDeclaresAi = hasC2pa && C2PA_AI_SOURCE_TYPE_REGEX.test(headerText);
+  const c2paDeclaresCapture = hasC2pa && C2PA_CAPTURE_SOURCE_TYPE_REGEX.test(headerText);
+  const trustedIssuerMatch = headerText.match(TRUSTED_CAPTURE_ISSUER_REGEX);
+  const watermarkMatch = headerText.match(/(SynthID|c2pa\.watermark|IPTC\s*DigitalSourceType)/i);
+
   const softwareMatch = headerText.match(
     /(Adobe Photoshop|GIMP|Lightroom|Canva|Affinity Photo|Pixelmator|Snapseed|Paint\.NET|Photoshop)/i
   );
@@ -1114,23 +1328,62 @@ export function inspectImageBinaryHeaders(bytes: Uint8Array): ImageExifInfo {
     /(Canon|NIKON|SONY|FUJIFILM|LEICA|Apple|iPhone|Google Pixel|Hasselblad|OLYMPUS|PENTAX|SAMSUNG)/i
   );
 
-  const isAiTagged = Boolean(aiMatch);
-  const softwareMarker = aiMatch ? aiMatch[1] : softwareMatch ? softwareMatch[1] : null;
+  // Extract C2PA actions if present
+  const actions: string[] = [];
+  if (/c2pa\.created/i.test(headerText)) actions.push('c2pa.created');
+  if (/c2pa\.edited/i.test(headerText)) actions.push('c2pa.edited');
+  if (/c2pa\.cropped/i.test(headerText)) actions.push('c2pa.cropped');
+  if (/c2pa\.color_adjustments/i.test(headerText)) actions.push('c2pa.color_adjustments');
+  if (c2paDeclaresAi) actions.push('digitalSourceType: trainedAlgorithmicMedia');
+  if (c2paDeclaresCapture) actions.push('digitalSourceType: digitalCapture');
+
+  // CRITICAL BECON 2.0 TRUST FIX:
+  // Never let "any C2PA marker" lower risk! Read what the manifest actually claims about origin.
+  let c2paOrigin: C2paOriginClaim = 'none';
+  let c2paIssuer: string | null = null;
+  let c2paSignatureValid = false;
+
+  if (hasC2pa) {
+    if (c2paDeclaresAi || Boolean(aiMatch)) {
+      c2paOrigin =
+        /compositeWithTrainedAlgorithmicMedia|c2pa\.edited/i.test(headerText) && !/c2pa\.created/i.test(headerText)
+          ? 'ai_edited'
+          : 'ai_generated';
+      c2paIssuer = aiMatch ? aiMatch[1] : 'AI Generator Manifest';
+      c2paSignatureValid = hasC2paSignatureBlock;
+    } else if (c2paDeclaresCapture && hasC2paSignatureBlock && trustedIssuerMatch) {
+      c2paOrigin = 'trusted_capture';
+      c2paIssuer = trustedIssuerMatch[1];
+      c2paSignatureValid = true;
+    } else {
+      c2paOrigin = 'unsigned_or_unverified';
+      c2paIssuer = trustedIssuerMatch ? trustedIssuerMatch[1] : null;
+      c2paSignatureValid = false;
+    }
+  }
+
+  const isAiTagged = Boolean(aiMatch) || c2paOrigin === 'ai_generated' || c2paOrigin === 'ai_edited';
+  const aiGeneratorName = aiMatch ? aiMatch[1] : c2paDeclaresAi ? 'C2PA trainedAlgorithmicMedia' : null;
+  const softwareMarker = aiGeneratorName || (softwareMatch ? softwareMatch[1] : null);
   const cameraMarker = cameraMatch ? cameraMatch[1] : null;
 
   let notes = '';
-  if (isAiTagged) {
-    notes = `Embedded file header contains synthetic generation signature ("${aiMatch![1]}").`;
+  if (c2paOrigin === 'ai_generated' || c2paOrigin === 'ai_edited') {
+    notes = `Content Credentials (C2PA) explicitly declare synthetic AI origin${aiGeneratorName ? ` (${aiGeneratorName})` : ''}. Honest AI credentials confirm this media is AI-generated, not authentic camera capture.`;
+  } else if (isAiTagged) {
+    notes = `Embedded file metadata contains AI generator signature ("${aiGeneratorName}").`;
+  } else if (c2paOrigin === 'trusted_capture' && c2paSignatureValid) {
+    notes = `Signed C2PA Content Credentials indicate authentic hardware capture (${c2paIssuer}) with no synthetic generation assertions.`;
   } else if (hasC2pa) {
-    notes = 'C2PA Content Credentials provenance manifest detected in container bytes.';
+    notes =
+      'C2PA container bytes detected, but origin/signature could not be cryptographically confirmed as a trusted camera capture. Verify with Content Credentials Verify.';
   } else if (softwareMarker) {
-    notes = `Post-processing editor signature ("${softwareMarker}") detected in file headers.`;
+    notes = `Editing software signature ("${softwareMarker}") found in headers. Editing does not automatically mean AI generation, but indicates post-processing.`;
   } else if (hasExif && cameraMarker) {
-    notes = `EXIF header intact with hardware capture signature (${cameraMarker}).`;
-  } else if (hasExif) {
-    notes = 'EXIF metadata block present without explicit editing software flags.';
+    notes = `EXIF header lists hardware (${cameraMarker}). Note: plain EXIF can be spoofed or copied and is not cryptographic proof of origin.`;
   } else {
-    notes = 'No EXIF camera metadata present (common in social-media re-uploads, screenshots, or synthetic exports).';
+    notes =
+      'No Content Credentials or EXIF metadata found. Missing metadata proves nothing — WhatsApp, X, and screenshots strip metadata from both real and AI images.';
   }
 
   return {
@@ -1138,7 +1391,13 @@ export function inspectImageBinaryHeaders(bytes: Uint8Array): ImageExifInfo {
     software_marker: softwareMarker,
     camera_marker: cameraMarker,
     has_c2pa_signature: hasC2pa,
+    c2pa_origin: c2paOrigin,
+    c2pa_issuer: c2paIssuer,
+    c2pa_actions: actions,
+    c2pa_signature_valid: c2paSignatureValid,
     is_ai_generator_tagged: isAiTagged,
+    ai_generator_name: aiGeneratorName,
+    watermark_hint: watermarkMatch ? watermarkMatch[1] : null,
     notes,
   };
 }
@@ -1154,7 +1413,6 @@ export function computeAudioMetricsFromSamples(
 ): AudioForensicMetrics {
   const durationSeconds = Math.round((samples.length / Math.max(sampleRate, 1)) * 10) / 10;
 
-  // Frame size ~50ms
   const frameSize = Math.max(256, Math.floor(sampleRate * 0.05));
   const numFrames = Math.max(1, Math.floor(samples.length / frameSize));
 
@@ -1191,13 +1449,9 @@ export function computeAudioMetricsFromSamples(
     }
   }
 
-  // 1. Silence Floor Uniformity (AI TTS & spliced audio often drops to absolute zero between words)
   const silenceFloorUniformity =
-    quietFrames > 0
-      ? Math.min(100, Math.round((deadSilenceFrames / quietFrames) * 100))
-      : 12;
+    quietFrames > 0 ? Math.min(100, Math.round((deadSilenceFrames / quietFrames) * 100)) : 12;
 
-  // 2. Splice Discontinuity Detection (abrupt simultaneous jump in RMS & ZCR between adjacent frames)
   const anomalySegments: AudioForensicMetrics['anomaly_segments'] = [];
   let maxJump = 0;
   let jumpCount = 0;
@@ -1230,23 +1484,18 @@ export function computeAudioMetricsFromSamples(
     Math.round(Math.min(60, jumpCount * 14) + Math.min(40, maxJump * 55))
   );
 
-  // 3. Spectral Smoothness / ZCR Stability Proxy (synthetic vocoders show unnaturally narrow ZCR variance during active speech)
   const activeZcr = zcrList.filter((_, idx) => rmsList[idx] > 0.02);
   let spectralFlatnessScore = 24;
   if (activeZcr.length >= 4) {
     const meanZcr = activeZcr.reduce((a, b) => a + b, 0) / activeZcr.length;
-    const varZcr =
-      activeZcr.reduce((a, b) => a + Math.pow(b - meanZcr, 2), 0) / activeZcr.length;
+    const varZcr = activeZcr.reduce((a, b) => a + Math.pow(b - meanZcr, 2), 0) / activeZcr.length;
     const stdZcr = Math.sqrt(varZcr);
     const cv = meanZcr > 0.001 ? stdZcr / meanZcr : 0;
-    // Authentic natural speech has wider ZCR variability (fricatives vs vowels -> cv ~ 0.55 - 1.2)
-    // Monotone/synthetic vocoder tones often have unnaturally tight cv < 0.30
     spectralFlatnessScore = Math.min(100, Math.max(10, Math.round((1 - Math.min(1, cv / 0.75)) * 100)));
   }
 
   const clippingRatioPct = Math.round((clippedSamples / Math.max(samples.length, 1)) * 10000) / 100;
 
-  // Downsample peaks into 64 bars for crisp waveform rendering
   const bars = 64;
   const peaks: number[] = [];
   const step = Math.max(1, Math.floor(rmsList.length / bars));

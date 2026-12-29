@@ -1,31 +1,30 @@
 import React, { useState } from 'react';
 import { analyzeText } from '../services/analyzer';
-import { AnalysisResult } from '../types';
+import { AnalysisResult, VerdictLabel } from '../types';
 import { RevealOnScroll, SpotlightCard } from './InteractiveEffects';
+
+function getAccentForVerdict(label: VerdictLabel): 'rose' | 'emerald' | 'amber' | 'violet' {
+  if (label === 'Claim contradicted') return 'rose';
+  if (label === 'Claim supported' || label === 'Origin confirmed') return 'emerald';
+  if (label === 'Likely AI-generated') return 'violet';
+  return 'amber';
+}
 
 export const CompareTab: React.FC = () => {
   const [claimA, setClaimA] = useState(
-    'BREAKING: High-level insiders confirm that government officials secretly conspired to ban domestic energy production overnight! Share this immediately before censors delete it!'
+    'URGENT: Mumbai Police Cyber Cell digital arrest notice! Transfer Rs 45,000 immediately to RBI verification account or warrant will execute today!'
   );
   const [claimB, setClaimB] = useState(
     'WASHINGTON (Reuters) - Federal regulators issued updated compliance standards on Wednesday following a 90-day public comment period, according to an agency spokesperson. The finalized rule is available on the departmental portal.'
   );
 
-  const [resultA, setResultA] = useState<AnalysisResult | null>(() =>
-    analyzeText(
-      'BREAKING: High-level insiders confirm that government officials secretly conspired to ban domestic energy production overnight! Share this immediately before censors delete it!'
-    )
-  );
-  const [resultB, setResultB] = useState<AnalysisResult | null>(() =>
-    analyzeText(
-      'WASHINGTON (Reuters) - Federal regulators issued updated compliance standards on Wednesday following a 90-day public comment period, according to an agency spokesperson. The finalized rule is available on the departmental portal.'
-    )
-  );
+  const [resultA, setResultA] = useState<AnalysisResult | null>(() => analyzeText(claimA));
+  const [resultB, setResultB] = useState<AnalysisResult | null>(() => analyzeText(claimB));
   const [error, setError] = useState<string | null>(null);
 
   const runComparison = () => {
     if (claimA.trim().length < 20 || claimB.trim().length < 20) {
-      setError('Both Claim A and Claim B require at least 20 characters for differential analysis.');
+      setError('Both Variant A and Variant B require at least 20 characters for comparison.');
       return;
     }
     setError(null);
@@ -43,13 +42,13 @@ export const CompareTab: React.FC = () => {
       <RevealOnScroll>
         <div className="border-b border-slate-800 pb-5">
           <p className="font-mono-tabular text-xs font-medium text-violet-400">
-            Differential Claim Matrix
+            Differential Style &amp; Scam Signal Comparison
           </p>
           <h2 className="font-editorial mt-1 text-3xl font-bold text-slate-50">
-            Compare two competing headlines or dispatches
+            Compare two competing forwards or dispatches
           </h2>
-          <p className="mt-2 max-w-[65ch] text-sm leading-relaxed text-slate-300">
-            Evaluate how a viral rewrite distorts an original wire report by contrasting manipulation probability, lexical entropy, propaganda markers, and source attribution side-by-side.
+          <p className="mt-2 max-w-[68ch] text-sm leading-relaxed text-slate-300">
+            Contrast how a viral rewrite or scam message differs from an accredited wire dispatch across Style Signals, Scam Shield triggers, and attribution cues. Remember: style tone alone never proves factual truth — use the Verify tab for live source checking.
           </p>
         </div>
       </RevealOnScroll>
@@ -61,14 +60,14 @@ export const CompareTab: React.FC = () => {
               htmlFor="compareClaimA"
               className="mb-2 block font-mono-tabular text-xs font-semibold text-rose-400"
             >
-              Variant A — Viral or Unverified Statement
+              Variant A — Forwarded Message or Rewrite
             </label>
             <textarea
               id="compareClaimA"
               rows={5}
               value={claimA}
               onChange={(e) => setClaimA(e.target.value)}
-              placeholder="Paste first claim..."
+              placeholder="Paste first text..."
               className="w-full rounded-lg border border-slate-700 bg-[#0b1120] p-3.5 text-sm leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-rose-500"
             />
           </div>
@@ -78,14 +77,14 @@ export const CompareTab: React.FC = () => {
               htmlFor="compareClaimB"
               className="mb-2 block font-mono-tabular text-xs font-semibold text-emerald-400"
             >
-              Variant B — Accredited Wire or Primary Dispatch
+              Variant B — Wire Report or Alternate Version
             </label>
             <textarea
               id="compareClaimB"
               rows={5}
               value={claimB}
               onChange={(e) => setClaimB(e.target.value)}
-              placeholder="Paste second claim..."
+              placeholder="Paste second text..."
               className="w-full rounded-lg border border-slate-700 bg-[#0b1120] p-3.5 text-sm leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-emerald-500"
             />
           </div>
@@ -101,7 +100,7 @@ export const CompareTab: React.FC = () => {
           <button
             type="button"
             onClick={runComparison}
-            className="min-h-[42px] whitespace-nowrap rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2 text-sm font-semibold text-white shadow-lg shadow-blue-950/50 transition-all hover:from-blue-500 hover:to-indigo-500"
+            className="btn-tactile btn-primary-sheen min-h-[42px] whitespace-nowrap rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:from-blue-500 hover:to-indigo-500"
           >
             Run Differential Comparison
           </button>
@@ -110,16 +109,15 @@ export const CompareTab: React.FC = () => {
 
       {resultA && resultB && (
         <div className="space-y-6">
-          {/* Divergence Summary Strip */}
           <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-800 bg-[#131d31] p-5 sm:grid-cols-3">
             <div>
-              <p className="font-mono-tabular text-xs text-slate-400">Manipulation Risk Divergence</p>
+              <p className="font-mono-tabular text-xs text-slate-400">Style Risk Signal Gap</p>
               <p className="font-mono-tabular mt-1 text-2xl font-bold text-rose-400">
                 {probDelta} pts
               </p>
             </div>
             <div>
-              <p className="font-mono-tabular text-xs text-slate-400">Attribution Credibility Gap</p>
+              <p className="font-mono-tabular text-xs text-slate-400">Attribution Cue Gap</p>
               <p className="font-mono-tabular mt-1 text-2xl font-bold text-emerald-400">
                 {Math.abs(
                   (resultA.multi_signal?.sourceAttribution || 0) -
@@ -140,14 +138,12 @@ export const CompareTab: React.FC = () => {
             </div>
           </div>
 
-          {/* Two-Column Verdict Cards */}
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             {[
-              { title: 'Variant A Evaluation', claim: claimA, res: resultA },
-              { title: 'Variant B Evaluation', claim: claimB, res: resultB },
+              { title: 'Variant A Style & Scam Audit', claim: claimA, res: resultA },
+              { title: 'Variant B Style & Scam Audit', claim: claimB, res: resultB },
             ].map(({ title, claim, res }, idx) => {
-              const accent =
-                res.label === 'Fake' ? 'rose' : res.label === 'Real' ? 'emerald' : 'amber';
+              const accent = getAccentForVerdict(res.label);
               return (
                 <SpotlightCard
                   key={idx}
@@ -158,15 +154,17 @@ export const CompareTab: React.FC = () => {
                     <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-800 pb-3">
                       <span className="font-mono-tabular text-xs text-slate-400">{title}</span>
                       <span
-                        className={`font-mono-tabular text-sm font-semibold ${
-                          res.label === 'Fake'
+                        className={`font-mono-tabular text-xs font-semibold ${
+                          accent === 'rose'
                             ? 'text-rose-400'
-                            : res.label === 'Real'
+                            : accent === 'emerald'
                               ? 'text-emerald-400'
-                              : 'text-amber-300'
+                              : accent === 'violet'
+                                ? 'text-violet-300'
+                                : 'text-amber-300'
                         }`}
                       >
-                        {res.label} ({res.confidence}%)
+                        {res.label}
                       </span>
                     </div>
 
@@ -176,17 +174,17 @@ export const CompareTab: React.FC = () => {
 
                     <dl className="mt-5 divide-y divide-slate-800 border-t border-b border-slate-800 font-mono-tabular text-xs">
                       <div className="flex justify-between py-2">
-                        <dt className="text-slate-400">Fake Probability</dt>
-                        <dd className="m-0 font-semibold text-slate-100">{res.probability_fake}%</dd>
-                      </div>
-                      <div className="flex justify-between py-2">
-                        <dt className="text-slate-400">Sensationalism Index</dt>
+                        <dt className="text-slate-400">Scam Shield</dt>
                         <dd className="m-0 font-semibold text-slate-100">
-                          {res.multi_signal?.lexicalSensationalism ?? '—'}/100
+                          {res.scam_shield?.flagged ? res.scam_shield.matches[0]?.title : 'None triggered'}
                         </dd>
                       </div>
                       <div className="flex justify-between py-2">
-                        <dt className="text-slate-400">Source Attribution</dt>
+                        <dt className="text-slate-400">Style Risk Signal</dt>
+                        <dd className="m-0 font-semibold text-slate-100">{res.probability_fake}%</dd>
+                      </div>
+                      <div className="flex justify-between py-2">
+                        <dt className="text-slate-400">Source Attribution Cue</dt>
                         <dd className="m-0 font-semibold text-slate-100">
                           {res.multi_signal?.sourceAttribution ?? '—'}/100
                         </dd>
@@ -195,12 +193,6 @@ export const CompareTab: React.FC = () => {
                         <dt className="text-slate-400">Lexical Entropy</dt>
                         <dd className="m-0 font-semibold text-slate-100">
                           {res.stylometrics?.lexical_entropy ?? '—'} bits
-                        </dd>
-                      </div>
-                      <div className="flex justify-between py-2">
-                        <dt className="text-slate-400">Flagged Phrases</dt>
-                        <dd className="m-0 font-semibold text-slate-100">
-                          {res.suspicious_phrases.length}
                         </dd>
                       </div>
                     </dl>

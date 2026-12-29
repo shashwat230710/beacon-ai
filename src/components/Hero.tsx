@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { ArrowRight, ExternalLink, Pause, Play, RefreshCw } from 'lucide-react';
 import heroNewsroomImg from '../assets/images/hero_newsroom_command_1797388465587.jpg';
-import { LiveNewsItem } from '../types';
+import { LiveNewsItem, UiLanguage } from '../types';
+import { UI_TRANSLATIONS } from '../i18n/translations';
 import { AmbientNewsBackground } from './LiveNewsBackdrop';
+import { HeroParallaxLayer, SpotlightCard } from './InteractiveEffects';
 
 interface HeroProps {
+  lang: UiLanguage;
   onBeginClick: () => void;
   onStudyClick: () => void;
   onOpenLiveWire: () => void;
@@ -32,6 +35,7 @@ function formatRelativeTime(iso: string): string {
 }
 
 export const Hero: React.FC<HeroProps> = ({
+  lang,
   onBeginClick,
   onStudyClick,
   onOpenLiveWire,
@@ -49,12 +53,15 @@ export const Hero: React.FC<HeroProps> = ({
 }) => {
   const [heroImgError, setHeroImgError] = useState(false);
   const featuredStories = liveItems.slice(0, 4);
+  const t = UI_TRANSLATIONS[lang];
 
   return (
     <section className="relative overflow-hidden border-b border-slate-800/90 bg-[#0b1120]">
-      {/* Cinematic documentary evening newsroom backdrop with measured contrast scrim */}
       {!heroImgError && (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <HeroParallaxLayer
+          speed={0.14}
+          className="pointer-events-none absolute inset-0"
+        >
           <img
             src={heroNewsroomImg}
             alt=""
@@ -64,81 +71,80 @@ export const Hero: React.FC<HeroProps> = ({
           />
           <div className="absolute inset-0 bg-gradient-to-r from-[#0b1120] via-[#0b1120]/88 to-[#0b1120]/75" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#0b1120] via-transparent to-[#0b1120]/50" />
-        </div>
+        </HeroParallaxLayer>
       )}
 
-      {/* Atmospheric sapphire / violet / emerald aura wash */}
       <div aria-hidden="true" className="hero-ambient-mesh pointer-events-none absolute inset-0" />
-
-      {/* Subtle always-updating real news stream drifting softly in the background */}
       <AmbientNewsBackground items={liveItems} paused={!autoUpdate} />
 
       <div className="relative z-10 mx-auto max-w-[1220px] px-6 py-11 lg:py-14">
         <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12 lg:gap-10">
-          {/* Left Column: High-Contrast Modern Command Value Prop */}
+          {/* Left Column: Becon AI 2.0 Two-Question Verification Mission */}
           <div className="flex flex-col justify-between lg:col-span-6">
             <div>
               <p className="font-mono-tabular mb-3 text-xs font-medium text-sky-400">
-                Real-Time Media Forensics · Multi-Modal Verification Platform
+                {t.heroKicker}
               </p>
 
-              <h1 className="font-editorial m-0 text-[clamp(2.2rem,3.7vw,3.25rem)] font-bold leading-[1.12] tracking-tight text-white">
-                Verify breaking{' '}
+              <h1 className="font-editorial m-0 text-[clamp(2.1rem,3.6vw,3.15rem)] font-bold leading-[1.12] tracking-tight text-white">
+                {t.heroTitleStart}{' '}
                 <span className="bg-gradient-to-r from-sky-400 via-violet-400 to-emerald-400 bg-clip-text text-transparent">
-                  headlines, visuals, and audio
-                </span>{' '}
-                as the news unfolds.
+                  {t.heroTitleAccent}
+                </span>
               </h1>
 
               <p className="mt-4 max-w-[54ch] text-[15.5px] leading-relaxed text-slate-300">
-                Becon AI fuses multi-signal machine learning with computer-vision ELA heatmaps, audio voice-splice DSP, domain typosquatting audits, and live newsroom wire monitoring — backed by deep verification study guides.
+                {t.heroSubtitle}
               </p>
 
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={onBeginClick}
-                  className="min-h-[44px] whitespace-nowrap rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition-all duration-150 hover:from-blue-500 hover:to-indigo-500"
+                  className="btn-tactile btn-primary-sheen min-h-[44px] whitespace-nowrap rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:from-blue-500 hover:to-indigo-500"
                 >
-                  Run Forensic Analysis
+                  {t.heroPrimaryCta}
                 </button>
                 <button
                   type="button"
                   onClick={onStudyClick}
-                  className="min-h-[44px] whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900/70 px-5 py-2.5 text-sm font-semibold text-slate-100 backdrop-blur-sm transition-colors duration-150 hover:border-sky-400/70 hover:bg-slate-800/80"
+                  className="btn-tactile btn-ghost-glow min-h-[44px] whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900/70 px-5 py-2.5 text-sm font-semibold text-slate-100 backdrop-blur-sm"
                 >
-                  Media Verification Study Guide
+                  {t.heroSecondaryCta}
                 </button>
               </div>
             </div>
 
             <div className="mt-8 border-t border-slate-800 pt-4 text-xs text-slate-400">
-              <span className="font-semibold text-slate-200">Active news wires:</span>{' '}
+              <span className="font-semibold text-slate-200">Live fact-check &amp; news feeds:</span>{' '}
               <span>
                 {activeSources.length > 0
                   ? activeSources.join(' · ')
-                  : 'BBC World · NPR News · The Guardian · FactCheck.org'}
+                  : 'FactCheck.org · PolitiFact · Snopes · BBC World · NPR News'}
               </span>
             </div>
           </div>
 
-          {/* Right Column: Translucent Dark Glass Live Global Newsroom Wire Console */}
+          {/* Right Column: Interactive Dark Glass Live Newsroom & Fact-Check Wire */}
           <div className="flex flex-col lg:col-span-6">
-            <div className="flex h-full flex-col justify-between rounded-xl border border-slate-700/80 bg-[#111827]/88 p-5 backdrop-blur-md">
+            <SpotlightCard
+              tone="blue"
+              className="flex h-full flex-col justify-between rounded-xl border border-slate-700/80 bg-[#111827]/88 p-5 backdrop-blur-md"
+            >
               <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-col gap-2.5 border-b border-slate-800 pb-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
                       aria-hidden="true"
-                      className={`h-2 w-2 rounded-full ${
+                      className={`h-2 w-2 shrink-0 rounded-full ${
                         error ? 'bg-amber-400' : autoUpdate ? 'bg-emerald-400' : 'bg-slate-500'
                       }`}
                     />
                     <h2 className="font-editorial text-sm font-bold text-slate-50">
-                      Live Global Newsroom Wire
+                      Live Fact-Check &amp; Newsroom Wire
                     </h2>
-                    <span className="font-mono-tabular text-[11px] text-slate-400">
-                      · {autoUpdate ? `Auto-sync ${secondsUntilNext}s` : 'Paused'}
+                    <span className="font-mono-tabular whitespace-nowrap text-[11px] text-slate-400">
+                      · {autoUpdate ? `Sync ${secondsUntilNext}s` : 'Paused'}
                     </span>
                   </div>
 
@@ -147,7 +153,7 @@ export const Hero: React.FC<HeroProps> = ({
                       type="button"
                       onClick={onToggleAutoUpdate}
                       aria-label={autoUpdate ? 'Pause background news updates' : 'Resume background news updates'}
-                      className="inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 font-mono-tabular text-[11px] font-medium text-slate-300 transition-colors hover:border-sky-500/60 hover:text-white"
+                      className="btn-tactile btn-ghost-glow inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 font-mono-tabular text-[11px] font-medium text-slate-300 hover:text-white"
                     >
                       {autoUpdate ? (
                         <>
@@ -166,7 +172,7 @@ export const Hero: React.FC<HeroProps> = ({
                       onClick={onRefreshNow}
                       disabled={refreshing}
                       aria-label="Refresh live wire"
-                      className="inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 font-mono-tabular text-[11px] font-medium text-slate-300 transition-colors hover:border-sky-500/60 hover:text-white disabled:opacity-50"
+                      className="btn-tactile btn-ghost-glow inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 font-mono-tabular text-[11px] font-medium text-slate-300 hover:text-white disabled:opacity-50"
                     >
                       <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
                       <span>Sync</span>
@@ -174,7 +180,6 @@ export const Hero: React.FC<HeroProps> = ({
                   </div>
                 </div>
 
-                {/* Live Headlines List */}
                 <div className="mt-2 divide-y divide-slate-800/90">
                   {loading ? (
                     <div className="space-y-3 py-4">
@@ -191,7 +196,7 @@ export const Hero: React.FC<HeroProps> = ({
                       <button
                         type="button"
                         onClick={onRefreshNow}
-                        className="mt-2 rounded border border-slate-700 bg-slate-900 px-3 py-1.5 font-semibold text-white hover:border-sky-400"
+                        className="btn-tactile mt-2 rounded border border-slate-700 bg-slate-900 px-3 py-1.5 font-semibold text-white hover:border-sky-400"
                       >
                         Retry Live Connection
                       </button>
@@ -199,21 +204,17 @@ export const Hero: React.FC<HeroProps> = ({
                   ) : (
                     featuredStories.map((story) => {
                       const scanColor =
-                        story.pre_scan_label === 'Fake'
+                        story.pre_scan_label === 'Claim contradicted'
                           ? 'text-rose-400'
-                          : story.pre_scan_label === 'Misleading'
-                            ? 'text-amber-400'
-                            : 'text-emerald-400';
-
-                      const scanLabel =
-                        story.pre_scan_label === 'Real'
-                          ? 'Verified Wire'
-                          : story.pre_scan_label === 'Misleading'
-                            ? 'Review Framing'
-                            : 'Elevated Risk';
+                          : story.pre_scan_label === 'Claim supported'
+                            ? 'text-emerald-400'
+                            : 'text-amber-400';
 
                       return (
-                        <article key={story.id} className="py-2.5 transition-colors hover:bg-slate-800/30">
+                        <article
+                          key={story.id}
+                          className="row-hover-shift py-2.5 px-1 transition-colors hover:bg-slate-800/30"
+                        >
                           <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[11px] text-slate-400">
                             <div>
                               <span className="font-semibold text-sky-300">{story.source}</span>
@@ -221,7 +222,9 @@ export const Hero: React.FC<HeroProps> = ({
                               <span>{formatRelativeTime(story.published_at)}</span>
                               <span aria-hidden="true" className="mx-1.5">·</span>
                               <span className={`font-semibold ${scanColor}`}>
-                                {scanLabel} ({story.pre_scan_risk_pct}% risk)
+                                {story.source_category === 'Fact-Check Desk'
+                                  ? 'Fact-Check Desk'
+                                  : story.pre_scan_label}
                               </span>
                             </div>
                           </div>
@@ -234,9 +237,9 @@ export const Hero: React.FC<HeroProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onInspectLiveStory(story)}
-                                className="whitespace-nowrap rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-100 transition-colors hover:border-sky-400 hover:bg-sky-500/20 hover:text-sky-200"
+                                className="btn-tactile whitespace-nowrap rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-100 hover:border-sky-400 hover:bg-sky-500/20 hover:text-sky-200"
                               >
-                                Analyze
+                                Verify
                               </button>
                               <a
                                 href={story.link}
@@ -265,13 +268,13 @@ export const Hero: React.FC<HeroProps> = ({
                 <button
                   type="button"
                   onClick={onOpenLiveWire}
-                  className="inline-flex items-center gap-1 bg-transparent p-0 font-semibold text-sky-400 hover:text-sky-300"
+                  className="btn-tactile inline-flex items-center gap-1 bg-transparent p-0 font-semibold text-sky-400 hover:text-sky-300"
                 >
-                  <span>Explore All Live Wire ({liveItems.length})</span>
+                  <span>Explore Wire &amp; Review Queue ({liveItems.length})</span>
                   <ArrowRight className="h-3 w-3" aria-hidden="true" />
                 </button>
               </div>
-            </div>
+            </SpotlightCard>
           </div>
         </div>
       </div>

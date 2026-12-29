@@ -2,183 +2,207 @@ import { ViralFeedItem, ModelMetadata } from '../types';
 
 export const INITIAL_FEED_ITEMS: ViralFeedItem[] = [
   {
-    id: "demo_0001",
-    title: "Sample claim: viral post about a 'miracle' health cure",
-    summary: "An example of a viral wellness claim promising an implausible cure with no cited source — illustrates the pattern the Analyze tab is built to catch.",
-    full_text: "Example illustrative claim text: a social post asserts a common household item cures a serious illness overnight, citing only 'a doctor who wishes to remain anonymous.' Everyone needs to see this before it's deleted! Shocking truth exposed.",
-    claim_type: "text",
+    id: 'demo_0001',
+    title: 'Pattern example: "Digital Arrest" extortion video call threat',
+    summary:
+      'Illustrates the recurring scam where callers impersonate CBI/TRAI/Mumbai Police over WhatsApp or Skype and demand an immediate transfer to a "safe verification account."',
+    full_text:
+      'URGENT NOTICE: You are placed under digital arrest by CBI and Mumbai Police cyber cell. Your Aadhaar and parcel were linked to money laundering. Stay on video call and transfer Rs 50,000 immediately to RBI verification account or arrest warrant will be executed.',
+    claim_type: 'text',
     media_urls: [],
     thumbnails: [],
     platforms: [
-      { name: "WhatsApp", icon: "whatsapp", shares: 15600, reach: null, first_seen: "2026-07-10T09:30:00Z" },
-      { name: "Facebook", icon: "facebook", shares: 8200, reach: 410000, first_seen: "2026-07-10T11:00:00Z" }
+      {
+        name: 'WhatsApp',
+        icon: 'whatsapp',
+        shares: 15600,
+        reach: null,
+        first_seen: '2026-12-10T09:30:00Z',
+      },
     ],
-    severity: "medium",
-    category: "health",
-    status: "debunked",
-    becon_analysis: { label: "Fake", confidence: 91.4, analyzed_at: "2026-07-10T12:00:00Z" },
+    severity: 'high',
+    category: 'scam',
+    status: 'debunked',
+    becon_analysis: {
+      label: 'Claim contradicted',
+      confidence: 92.0,
+      analyzed_at: '2026-12-10T12:00:00Z',
+    },
     external_sources: [
-      { org: "Illustrative example (not a real fact-check)", url: "#", verdict: "False", published_at: "2026-07-10T13:00:00Z" }
+      {
+        org: 'Illustrative pattern (India Cyber Crime Helpline 1930)',
+        url: 'https://cybercrime.gov.in/',
+        verdict: 'Scam — No police agency conducts "digital arrest"',
+        published_at: '2026-12-10T13:00:00Z',
+      },
     ],
-    first_detected: "2026-07-10T09:30:00Z",
-    last_updated: "2026-07-11T08:00:00Z",
-    total_shares: 23800,
+    first_detected: '2026-12-10T09:30:00Z',
+    last_updated: '2026-12-28T08:00:00Z',
+    total_shares: 15600,
     total_reach: 410000,
-    trending_score: 78.4,
-    is_sample_data: true
-  },
-  {
-    id: "demo_0002",
-    title: "Sample claim: misleading headline about a policy vote",
-    summary: "An example of a headline that technically describes a real type of event (a committee vote) but exaggerates its scope — a common 'partly false' pattern.",
-    full_text: "Example illustrative claim text: a headline implies a sweeping new law passed, when the underlying event was a preliminary committee vote that changes nothing on its own.",
-    claim_type: "text",
-    media_urls: [],
-    thumbnails: [],
-    platforms: [
-      { name: "Twitter", icon: "twitter", shares: 23400, reach: 1200000, first_seen: "2026-07-09T08:00:00Z", top_accounts: ["@example_user1", "@example_user2"] }
-    ],
-    severity: "high",
-    category: "politics",
-    status: "partly_false",
-    becon_analysis: { label: "Fake", confidence: 83.9, analyzed_at: "2026-07-09T09:00:00Z" },
-    external_sources: [
-      { org: "Illustrative example (not a real fact-check)", url: "#", verdict: "Partly False", published_at: "2026-07-09T10:00:00Z" }
-    ],
-    first_detected: "2026-07-09T08:00:00Z",
-    last_updated: "2026-07-11T07:00:00Z",
-    total_shares: 23400,
-    total_reach: 1200000,
     trending_score: 94.5,
-    is_sample_data: true
+    is_sample_data: true,
   },
   {
-    id: "demo_0003",
-    title: "Sample claim: manipulated image circulating after a weather event",
-    summary: "An example of an old, unrelated photo being recirculated with a new caption implying it's from a recent storm.",
-    full_text: "Example illustrative claim: an image from an unrelated event is captioned as if it depicts current storm damage.",
-    claim_type: "image",
+    id: 'demo_0002',
+    title: 'Pattern example: viral post about a "miracle" overnight cure',
+    summary:
+      'An illustrative example of a viral health forward promising an implausible cure citing an anonymous doctor with no clinical evidence.',
+    full_text:
+      'A doctor who wishes to remain anonymous claims that a common household spice cures severe illness overnight! Share before it is deleted — everyone needs to see this shocking truth.',
+    claim_type: 'text',
     media_urls: [],
     thumbnails: [],
     platforms: [
-      { name: "Facebook", icon: "facebook", shares: 5400, reach: 210000, first_seen: "2026-07-11T06:00:00Z" }
+      {
+        name: 'WhatsApp',
+        icon: 'whatsapp',
+        shares: 11200,
+        reach: null,
+        first_seen: '2026-12-12T09:30:00Z',
+      },
+      {
+        name: 'Facebook',
+        icon: 'facebook',
+        shares: 6400,
+        reach: 280000,
+        first_seen: '2026-12-12T11:00:00Z',
+      },
     ],
-    severity: "low",
-    category: "science",
-    status: "unverified",
-    becon_analysis: { label: "Unverified", confidence: 0, analyzed_at: null },
+    severity: 'medium',
+    category: 'health',
+    status: 'debunked',
+    becon_analysis: {
+      label: 'Not enough evidence',
+      confidence: 64.0,
+      analyzed_at: '2026-12-12T12:00:00Z',
+    },
+    external_sources: [
+      {
+        org: 'Illustrative pattern (not a live fact-check)',
+        url: 'https://toolbox.google.com/factcheck/explorer',
+        verdict: 'Unsupported',
+        published_at: '2026-12-12T13:00:00Z',
+      },
+    ],
+    first_detected: '2026-12-12T09:30:00Z',
+    last_updated: '2026-12-28T08:00:00Z',
+    total_shares: 17600,
+    total_reach: 280000,
+    trending_score: 78.4,
+    is_sample_data: true,
+  },
+  {
+    id: 'demo_0003',
+    title: 'Pattern example: old storm photo reused with a new caption',
+    summary:
+      'An illustrative "cheapfake" pattern where a real photograph from an earlier year is reposted as breaking storm damage — clean pixels alone do not prove the caption is true.',
+    full_text:
+      'Illustrative pattern: a real photo from an unrelated earlier storm is reposted with a breaking caption claiming it happened today.',
+    claim_type: 'image',
+    media_urls: [],
+    thumbnails: [],
+    platforms: [
+      {
+        name: 'Twitter',
+        icon: 'twitter',
+        shares: 5400,
+        reach: 210000,
+        first_seen: '2026-12-15T06:00:00Z',
+      },
+    ],
+    severity: 'medium',
+    category: 'science',
+    status: 'unverified',
+    becon_analysis: {
+      label: 'Not enough evidence',
+      confidence: 52.0,
+      analyzed_at: null,
+    },
     external_sources: [],
-    first_detected: "2026-07-11T06:00:00Z",
-    last_updated: "2026-07-11T06:00:00Z",
+    first_detected: '2026-12-15T06:00:00Z',
+    last_updated: '2026-12-28T06:00:00Z',
     total_shares: 5400,
     total_reach: 210000,
-    trending_score: 41.2,
-    is_sample_data: true
+    trending_score: 61.2,
+    is_sample_data: true,
   },
   {
-    id: "demo_0004",
-    title: "Sample claim: celebrity death hoax",
-    summary: "A recurring pattern where an old photo or unrelated clip is used to falsely claim a public figure has died.",
-    full_text: "Example illustrative claim: a post falsely claims a celebrity has died, reusing an old photo with no credible source.",
-    claim_type: "text",
+    id: 'demo_0004',
+    title: 'Pattern example: fake bank KYC suspension link in Hindi / Marathi',
+    summary:
+      'Recurring phishing SMS and WhatsApp forward warning that a bank account or SIM will be blocked tonight unless the victim clicks a lookalike link and enters an OTP.',
+    full_text:
+      'आपका बैंक खाता आज रात बंद हो जाएगा। तुरंत KYC अपडेट करें और OTP भेजें: http://sbi-kyc-update-alert.xyz/verify',
+    claim_type: 'url',
     media_urls: [],
     thumbnails: [],
     platforms: [
-      { name: "Twitter", icon: "twitter", shares: 41200, reach: 2100000, first_seen: "2026-07-08T14:00:00Z" },
-      { name: "YouTube", icon: "youtube", shares: 9000, reach: 450000, first_seen: "2026-07-08T15:00:00Z" }
+      {
+        name: 'WhatsApp',
+        icon: 'whatsapp',
+        shares: 19200,
+        reach: 520000,
+        first_seen: '2026-12-16T14:00:00Z',
+      },
     ],
-    severity: "high",
-    category: "entertainment",
-    status: "debunked",
-    becon_analysis: { label: "Fake", confidence: 97.1, analyzed_at: "2026-07-08T16:00:00Z" },
+    severity: 'high',
+    category: 'scam',
+    status: 'debunked',
+    becon_analysis: {
+      label: 'Claim contradicted',
+      confidence: 94.0,
+      analyzed_at: '2026-12-16T16:00:00Z',
+    },
     external_sources: [
-      { org: "Illustrative example (not a real fact-check)", url: "#", verdict: "False", published_at: "2026-07-08T17:00:00Z" }
+      {
+        org: 'Illustrative pattern (Report phishing to 1930)',
+        url: 'https://cybercrime.gov.in/',
+        verdict: 'Phishing Scam',
+        published_at: '2026-12-16T17:00:00Z',
+      },
     ],
-    first_detected: "2026-07-08T14:00:00Z",
-    last_updated: "2026-07-11T05:00:00Z",
-    total_shares: 50200,
-    total_reach: 2100000,
+    first_detected: '2026-12-16T14:00:00Z',
+    last_updated: '2026-12-28T05:00:00Z',
+    total_shares: 19200,
+    total_reach: 520000,
     trending_score: 88.0,
-    is_sample_data: true
+    is_sample_data: true,
   },
-  {
-    id: "demo_0005",
-    title: "Sample claim: out-of-context video clip about a public statement",
-    summary: "A short clip is trimmed in a way that reverses the apparent meaning of the full statement.",
-    full_text: "Example illustrative claim: a video clip cuts a longer statement short in a way that changes its meaning compared to the full recording.",
-    claim_type: "video",
-    media_urls: [],
-    thumbnails: [],
-    platforms: [
-      { name: "YouTube", icon: "youtube", shares: 12000, reach: 450000, first_seen: "2026-07-11T02:00:00Z" }
-    ],
-    severity: "medium",
-    category: "politics",
-    status: "unverified",
-    becon_analysis: { label: "Unverified", confidence: 0, analyzed_at: null },
-    external_sources: [],
-    first_detected: "2026-07-11T02:00:00Z",
-    last_updated: "2026-07-11T02:00:00Z",
-    total_shares: 12000,
-    total_reach: 450000,
-    trending_score: 55.6,
-    is_sample_data: true
-  },
-  {
-    id: "demo_0006",
-    title: "Sample claim: fabricated 'study' about a common food",
-    summary: "A post cites a vague, uncited 'new study' to make a sweeping claim about an everyday food or product.",
-    full_text: "Example illustrative claim: a post claims 'a new study' proves an everyday food is dangerous, without naming the study, institution, or authors.",
-    claim_type: "text",
-    media_urls: [],
-    thumbnails: [],
-    platforms: [
-      { name: "WhatsApp", icon: "whatsapp", shares: 8100, reach: null, first_seen: "2026-07-10T18:00:00Z" }
-    ],
-    severity: "medium",
-    category: "health",
-    status: "debunked",
-    becon_analysis: { label: "Fake", confidence: 78.3, analyzed_at: "2026-07-10T19:00:00Z" },
-    external_sources: [
-      { org: "Illustrative example (not a real fact-check)", url: "#", verdict: "Unsupported", published_at: "2026-07-10T20:00:00Z" }
-    ],
-    first_detected: "2026-07-10T18:00:00Z",
-    last_updated: "2026-07-11T04:00:00Z",
-    total_shares: 8100,
-    total_reach: 340000,
-    trending_score: 48.9,
-    is_sample_data: true
-  }
 ];
 
 export const SOURCES_LIST = [
-  { name: "Snopes", type: "rss", url: "https://www.snopes.com/feed/", region: "US", enabled: true },
-  { name: "PolitiFact", type: "rss", url: "https://www.politifact.com/rss/all/", region: "US", enabled: true },
-  { name: "Full Fact", type: "rss", url: "https://fullfact.org/feed/all/", region: "UK", enabled: true },
-  { name: "FactCheck.org", type: "rss", url: "https://www.factcheck.org/feed/", region: "US", enabled: true },
-  { name: "AFP Fact Check", type: "rss", url: "https://factcheck.afp.com/rss.xml", region: "Global", enabled: true }
+  { name: 'FactCheck.org', type: 'rss', url: 'https://www.factcheck.org/feed/', region: 'US', enabled: true },
+  { name: 'PolitiFact', type: 'rss', url: 'https://www.politifact.com/rss/factchecks/', region: 'US', enabled: true },
+  { name: 'Snopes', type: 'rss', url: 'https://www.snopes.com/feed/', region: 'US', enabled: true },
+  { name: 'BBC World', type: 'rss', url: 'https://feeds.bbci.co.uk/news/world/rss.xml', region: 'Global', enabled: true },
+  { name: 'NPR News', type: 'rss', url: 'https://feeds.npr.org/1001/rss.xml', region: 'US', enabled: true },
+  { name: 'The Guardian', type: 'rss', url: 'https://www.theguardian.com/world/rss', region: 'UK / Global', enabled: true },
 ];
 
 export const MODEL_METADATA: ModelMetadata = {
-  model_type: "TF-IDF + Calibrated Linear Classifier & Forensics Engine",
-  accuracy_on_holdout: 0.934,
-  training_examples: 8520,
-  vocabulary_size: 4812,
-  trained_at: "2026-07-10T14:22:00Z",
-  version: "1.0.0"
+  model_type: 'Becon AI 2.0 — Provenance-First Verification, Scam Shield & Style Signals',
+  evaluation_scope: 'Reproducible in-repo verification suite (zero hardcoded unproven accuracy figures)',
+  rule_and_term_count: 148,
+  updated_at: '2026-12-30T00:00:00Z',
+  version: '2.0.0',
 };
 
 export const SAMPLE_TEXT_PRESETS = [
   {
-    label: "Sensational Fake Claim",
-    text: "BREAKING: Insiders confirm government scientists secretly admitted they plan to poison the water supply on purpose! Share before it's deleted!!! Everyone needs to see this right now, wake up people!"
+    label: 'Digital Arrest Scam (Hinglish)',
+    text: 'URGENT: Main Mumbai Police Cyber Crime se bol raha hoon. Aapka Aadhaar parcel money laundering mein pakda gaya hai. Aap abhi digital arrest mein hain — video call par rahiye aur turant Rs 45,000 RBI verification account mein transfer kijiye warna warrant jaari hoga.',
   },
   {
-    label: "Credible News Report",
-    text: "According to a report released Tuesday by the public health agency, researchers confirmed that regional water quality tests met all federal safety standards for the third consecutive quarter. The full audit findings and monitoring data are available on the municipal department's website."
+    label: 'Calm Unverified Claim (Needs Evidence)',
+    text: 'According to a widely shared report today, the central bank announced that all physical banknotes will be discontinued nationwide starting next Monday and citizens must deposit cash within 48 hours.',
   },
   {
-    label: "Subtle Health Hoax",
-    text: "A doctor who wishes to remain anonymous claims that a common household spice can cure severe arthritis within 24 hours. Studies show pharmaceutical companies don't want you to know about this natural remedy."
-  }
+    label: 'Hindi / Marathi KYC Phishing',
+    text: 'तत्काळ सूचना: तुमचे बँक खाते आज रात्री ब्लॉक होईल. केवायसी (KYC) अपडेट करण्यासाठी खालील लिंकवर क्लिक करा आणि OTP पाठवा: http://sbi-kyc-alert.xyz/update',
+  },
+  {
+    label: 'Accredited Wire Style',
+    text: 'According to a report released Tuesday by the municipal water authority, quarterly laboratory monitoring tests met federal safety benchmarks across all 14 sampling stations, with raw datasets published on the agency portal.',
+  },
 ];

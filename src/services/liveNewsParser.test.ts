@@ -68,10 +68,10 @@ test('buildLiveNewsDigest deduplicates, sorts newest first, and calibrates accre
 
   assert.equal(items.length, 2);
   assert.equal(items[0].source, 'Unverified Post'); // Newest first
-  assert.equal(items[0].pre_scan_label, 'Fake');
+  assert.equal(items[0].pre_scan_label, 'Claim contradicted');
   assert.equal(items[1].source, 'Reuters');
   assert.equal(items[1].domain_verified, true);
-  assert.equal(items[1].pre_scan_label, 'Real');
+  assert.equal(items[1].pre_scan_label, 'Claim supported');
   assert.ok(items[1].pre_scan_risk_pct < items[0].pre_scan_risk_pct);
 });
 

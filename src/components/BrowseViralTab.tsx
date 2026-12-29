@@ -1,6 +1,7 @@
-import React, { useState, useMemo } from 'react';
-import { ExternalLink, Pause, Play, RefreshCw, Search } from 'lucide-react';
-import { LiveNewsItem, ViralFeedItem } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Clock, ExternalLink, Flag, Pause, Play, RefreshCw, Search } from 'lucide-react';
+import { LiveNewsItem, ReviewQueueItem, ViralFeedItem } from '../types';
+import { fetchHumanReviewQueue, updateReviewItemStatus } from '../services/webVerify';
 import { CardDetailModal } from './CardDetailModal';
 import { RevealOnScroll, SpotlightCard } from './InteractiveEffects';
 
@@ -31,27 +32,40 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
   onLoadClaimToAnalyze,
   onInspectLiveStory,
 }) => {
-  const [feedMode, setFeedMode] = useState<'live' | 'archive'>('live');
-
-  // Live wire filters
+  const [feedMode, setFeedMode] = useState<'live' | 'review' | 'patterns'>('live');
   const [liveQuery, setLiveQuery] = useState('');
   const [liveSourceFilter, setLiveSourceFilter] = useState('');
-  const [liveScanFilter, setLiveScanFilter] = useState('');
-
-  // Archive filters
-  const [platformFilter, setPlatformFilter] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [sortOrder, setSortOrder] = useState('latest');
+  const [liveCategoryFilter, setLiveCategoryFilter] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedItem, setSelectedItem] = useState<ViralFeedItem | null>(null);
-  const [visibleCount, setVisibleCount] = useState(12);
 
-  const formatNumber = (n: number | null | undefined) => {
-    if (n === null || n === undefined) return '—';
-    if (n >= 1_000_000) return (n / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
-    if (n >= 1_000) return (n / 1_000).toFixed(1).replace(/\.0$/, '') + 'K';
-    return String(n);
+  const [reviewQueue, setReviewQueue] = useState<ReviewQueueItem[]>([]);
+  const [reviewLoading, setReviewLoading] = useState(false);
+
+  const loadReviewQueue = async () => {
+    setReviewLoading(true);
+    try {
+      const serverItems = await fetchHumanReviewQueue();
+      setReviewQueue(serverItems);
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadReviewQueue();
+  }, [feedMode]);
+
+  const handleToggleReviewStatus = async (item: ReviewQueueItem) => {
+    const nextStatus = item.status === 'reviewed' ? 'open' : 'reviewed';
+    const updated = await updateReviewItemStatus(item.id, nextStatus);
+    if (updated) {
+      setReviewQueue((prev) => prev.map((r) => (r.id === item.id ? updated : r)));
+    } else {
+      setReviewQueue((prev) =>
+        prev.map((r) => (r.id === item.id ? { ...r, status: nextStatus } : r))
+      );
+    }
   };
 
   const getRelativeTime = (isoString: string) => {
@@ -68,6 +82,7 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
     setIsRefreshing(true);
     try {
       await onRefreshFeed();
+      await loadReviewQueue();
     } finally {
       setIsRefreshing(false);
     }
@@ -82,65 +97,24 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
     const q = liveQuery.trim().toLowerCase();
     return liveNewsItems.filter((item) => {
       if (liveSourceFilter && item.source !== liveSourceFilter) return false;
-      if (liveScanFilter && item.pre_scan_label !== liveScanFilter) return false;
+      if (liveCategoryFilter && item.source_category !== liveCategoryFilter) return false;
       if (q && !`${item.title} ${item.summary} ${item.source}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [liveNewsItems, liveQuery, liveSourceFilter, liveScanFilter]);
-
-  const filteredArchiveItems = useMemo(() => {
-    return items
-      .filter((item) => {
-        if (platformFilter) {
-          const hasPlatform = item.platforms.some(
-            (p) =>
-              p.icon.toLowerCase() === platformFilter.toLowerCase() ||
-              p.name.toLowerCase() === platformFilter.toLowerCase()
-          );
-          if (!hasPlatform) return false;
-        }
-        if (categoryFilter && item.category.toLowerCase() !== categoryFilter.toLowerCase()) {
-          return false;
-        }
-        if (statusFilter && item.status.toLowerCase() !== statusFilter.toLowerCase()) {
-          return false;
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        if (sortOrder === 'most_shared') return b.total_shares - a.total_shares;
-        if (sortOrder === 'severity') {
-          const rank = { high: 3, medium: 2, low: 1, unverified: 0 };
-          return (rank[b.severity] || 0) - (rank[a.severity] || 0);
-        }
-        return new Date(b.first_detected).getTime() - new Date(a.first_detected).getTime();
-      });
-  }, [items, platformFilter, categoryFilter, statusFilter, sortOrder]);
-
-  const displayedArchiveItems = filteredArchiveItems.slice(0, visibleCount);
+  }, [liveNewsItems, liveQuery, liveSourceFilter, liveCategoryFilter]);
 
   const liveStats = useMemo(() => {
-    const verified = liveNewsItems.filter((i) => i.pre_scan_label === 'Real').length;
-    const review = liveNewsItems.filter((i) => i.pre_scan_label !== 'Real').length;
+    const factChecks = liveNewsItems.filter((i) => i.source_category === 'Fact-Check Desk').length;
+    const supported = liveNewsItems.filter((i) => i.pre_scan_label === 'Claim supported').length;
+    const pendingReview = reviewQueue.filter((r) => r.status === 'open').length;
     return {
       total: liveNewsItems.length,
       sources: liveActiveSources.length,
-      verified,
-      review,
+      factChecks,
+      supported,
+      pendingReview,
     };
-  }, [liveNewsItems, liveActiveSources]);
-
-  const archiveStats = useMemo(() => {
-    const active = items.filter((i) => i.status === 'active' || i.status === 'partly_false').length;
-    const debunked = items.filter((i) => i.status === 'debunked').length;
-    const totalShares = items.reduce((acc, i) => acc + i.total_shares, 0);
-    return {
-      active_threats: active,
-      debunked_today: debunked,
-      total_shares_today: totalShares,
-      total_cases: items.length,
-    };
-  }, [items]);
+  }, [liveNewsItems, liveActiveSources, reviewQueue]);
 
   return (
     <div className="fade-in-panel space-y-6 py-8" id="tab-browse">
@@ -148,13 +122,13 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-800 pb-5">
           <div>
             <p className="font-mono-tabular text-xs font-medium text-sky-400">
-              Real-Time Newsroom Feed &amp; Threat Registry
+              Real Fact-Checks · Live News Wire · Human Review Queue
             </p>
             <h2 className="font-editorial mt-1 text-3xl font-bold text-slate-50">
-              Live News Wire &amp; Misinformation Monitor
+              Live Fact-Check Feed &amp; Human Review Queue
             </h2>
-            <p className="mt-1 text-sm text-slate-300">
-              Track live global headlines updating automatically in the background, pre-scored by Becon AI. Send any story straight to the Analyze Engine with one click.
+            <p className="mt-1 max-w-[68ch] text-sm text-slate-300">
+              Built from live RSS fact-checking desks (FactCheck.org, PolitiFact, Snopes) and global wires instead of static seed data — plus a live Human Review Queue for disputed Becon AI results.
             </p>
           </div>
 
@@ -164,12 +138,12 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
                 aria-hidden="true"
                 className={`h-2 w-2 rounded-full ${liveAutoUpdate ? 'bg-emerald-400' : 'bg-slate-500'}`}
               />
-              {liveAutoUpdate ? `Next sync in ${liveSecondsUntilNext}s` : 'Auto-sync paused'}
+              {liveAutoUpdate ? `Sync ${liveSecondsUntilNext}s` : 'Paused'}
             </span>
             <button
               type="button"
               onClick={onToggleLiveAutoUpdate}
-              className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-[#131d31] px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
+              className="btn-tactile btn-ghost-glow inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-[#131d31] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:text-white"
             >
               {liveAutoUpdate ? (
                 <>
@@ -186,8 +160,8 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
             <button
               type="button"
               disabled={isRefreshing}
-              onClick={handleRefresh}
-              className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-all hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50"
+              onClick={() => void handleRefresh()}
+              className="btn-tactile btn-primary-sheen inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
               {isRefreshing ? 'Syncing...' : 'Sync Now'}
@@ -196,38 +170,51 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
         </div>
       </RevealOnScroll>
 
-      {/* Mode Switcher: Real-Time Live Wire vs Curated Viral Hoax Archive */}
+      {/* Mode Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div
           role="tablist"
           aria-label="Feed view mode"
-          className="inline-flex rounded-xl border border-slate-800 bg-[#0d1526] p-1"
+          className="inline-flex flex-wrap rounded-xl border border-slate-800 bg-[#0d1526] p-1"
         >
           <button
             type="button"
             role="tab"
             aria-selected={feedMode === 'live'}
             onClick={() => setFeedMode('live')}
-            className={`whitespace-nowrap rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+            className={`btn-tactile whitespace-nowrap rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
               feedMode === 'live'
-                ? 'bg-sky-500/20 text-sky-200 shadow-xs'
+                ? 'bg-sky-500/20 text-sky-200'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
-            Live News Wire ({liveNewsItems.length})
+            Live Fact-Checks &amp; Wire ({liveNewsItems.length})
           </button>
           <button
             type="button"
             role="tab"
-            aria-selected={feedMode === 'archive'}
-            onClick={() => setFeedMode('archive')}
-            className={`whitespace-nowrap rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
-              feedMode === 'archive'
-                ? 'bg-rose-500/20 text-rose-200 shadow-xs'
+            aria-selected={feedMode === 'review'}
+            onClick={() => setFeedMode('review')}
+            className={`btn-tactile whitespace-nowrap rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+              feedMode === 'review'
+                ? 'bg-amber-500/20 text-amber-200'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
-            Viral Hoax Case Archive ({items.length})
+            Human Review Queue ({reviewQueue.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={feedMode === 'patterns'}
+            onClick={() => setFeedMode('patterns')}
+            className={`btn-tactile whitespace-nowrap rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+              feedMode === 'patterns'
+                ? 'bg-violet-500/20 text-violet-200'
+                : 'text-slate-400 hover:text-slate-100'
+            }`}
+          >
+            Scam &amp; Hoax Patterns ({items.length})
           </button>
         </div>
 
@@ -238,41 +225,40 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
         )}
       </div>
 
-      {feedMode === 'live' ? (
+      {/* LIVE FACT-CHECKS & WIRE */}
+      {feedMode === 'live' && (
         <>
-          {/* Live Wire Summary Strip */}
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <SpotlightCard accent="blue" className="rounded-xl border border-slate-800 bg-[#111827] p-4">
-              <p className="font-mono-tabular text-xs text-slate-400">Live Stories Tracked</p>
+              <p className="font-mono-tabular text-xs text-slate-400">Live Items Synced</p>
               <p className="font-mono-tabular mt-1 text-2xl font-bold text-slate-50">
                 {liveStats.total}
               </p>
             </SpotlightCard>
-            <SpotlightCard accent="violet" className="rounded-xl border border-slate-800 bg-[#111827] p-4">
-              <p className="font-mono-tabular text-xs text-slate-400">Connected News Wires</p>
-              <p className="font-mono-tabular mt-1 text-2xl font-bold text-sky-400">
-                {liveStats.sources}
+            <SpotlightCard accent="rose" className="rounded-xl border border-slate-800 bg-[#111827] p-4">
+              <p className="font-mono-tabular text-xs text-slate-400">Fact-Check Desks</p>
+              <p className="font-mono-tabular mt-1 text-2xl font-bold text-rose-400">
+                {liveStats.factChecks}
               </p>
             </SpotlightCard>
             <SpotlightCard accent="emerald" className="rounded-xl border border-slate-800 bg-[#111827] p-4">
-              <p className="font-mono-tabular text-xs text-slate-400">Credible Wire Alignment</p>
+              <p className="font-mono-tabular text-xs text-slate-400">Active RSS Feeds</p>
               <p className="font-mono-tabular mt-1 text-2xl font-bold text-emerald-400">
-                {liveStats.verified}
+                {liveStats.sources}
               </p>
             </SpotlightCard>
             <SpotlightCard accent="amber" className="rounded-xl border border-slate-800 bg-[#111827] p-4">
-              <p className="font-mono-tabular text-xs text-slate-400">Flagged for Framing Review</p>
+              <p className="font-mono-tabular text-xs text-slate-400">Pending Human Reviews</p>
               <p className="font-mono-tabular mt-1 text-2xl font-bold text-amber-400">
-                {liveStats.review}
+                {liveStats.pendingReview}
               </p>
             </SpotlightCard>
           </div>
 
-          {/* Live Wire Search & Filter Bar */}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
             <div className="relative md:col-span-6">
               <label htmlFor="liveSearch" className="sr-only">
-                Search live headlines
+                Search live fact-checks and headlines
               </label>
               <Search
                 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
@@ -283,17 +269,14 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
                 type="search"
                 value={liveQuery}
                 onChange={(e) => setLiveQuery(e.target.value)}
-                placeholder="Search live headlines, topics, or outlets..."
+                placeholder="Search live fact-checks, headlines, or outlets..."
                 className="min-h-[40px] w-full rounded-lg border border-slate-700 bg-[#0d1526] py-2 pr-3 pl-9 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500"
               />
             </div>
 
             <div className="md:col-span-3">
-              <label htmlFor="liveSourceFilter" className="sr-only">
-                Filter by news outlet
-              </label>
               <select
-                id="liveSourceFilter"
+                aria-label="Filter by outlet"
                 value={liveSourceFilter}
                 onChange={(e) => setLiveSourceFilter(e.target.value)}
                 className="min-h-[40px] w-full rounded-lg border border-slate-700 bg-[#0d1526] px-3 py-2 text-sm text-slate-100 focus:border-sky-500"
@@ -308,24 +291,21 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
             </div>
 
             <div className="md:col-span-3">
-              <label htmlFor="liveScanFilter" className="sr-only">
-                Filter by ML pre-scan status
-              </label>
               <select
-                id="liveScanFilter"
-                value={liveScanFilter}
-                onChange={(e) => setLiveScanFilter(e.target.value)}
+                aria-label="Filter by desk category"
+                value={liveCategoryFilter}
+                onChange={(e) => setLiveCategoryFilter(e.target.value)}
                 className="min-h-[40px] w-full rounded-lg border border-slate-700 bg-[#0d1526] px-3 py-2 text-sm text-slate-100 focus:border-sky-500"
               >
-                <option value="">All Pre-Scan Verdicts</option>
-                <option value="Real">Verified Wire</option>
-                <option value="Misleading">Review Framing</option>
-                <option value="Fake">Elevated Risk</option>
+                <option value="">All Desks</option>
+                <option value="Fact-Check Desk">Fact-Check Desks Only</option>
+                <option value="Global Wire">Global Wires</option>
+                <option value="Public Media">Public Media</option>
+                <option value="World Desk">World Desk</option>
               </select>
             </div>
           </div>
 
-          {/* Live News Dispatch Stream */}
           <div className="divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800 bg-[#111827]">
             {liveLoading ? (
               <div className="space-y-4 p-6">
@@ -333,7 +313,6 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
                   <div key={n} className="animate-pulse space-y-2">
                     <div className="h-3 w-1/4 rounded bg-slate-800" />
                     <div className="h-5 w-3/4 rounded bg-slate-800/80" />
-                    <div className="h-3 w-full rounded bg-slate-800/60" />
                   </div>
                 ))}
               </div>
@@ -344,21 +323,15 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
             ) : (
               filteredLiveItems.map((story) => {
                 const scanColor =
-                  story.pre_scan_label === 'Fake'
+                  story.source_category === 'Fact-Check Desk' ||
+                  story.pre_scan_label === 'Claim contradicted'
                     ? 'text-rose-400'
-                    : story.pre_scan_label === 'Misleading'
-                      ? 'text-amber-300'
-                      : 'text-emerald-400';
-
-                const scanText =
-                  story.pre_scan_label === 'Real'
-                    ? 'Verified Wire'
-                    : story.pre_scan_label === 'Misleading'
-                      ? 'Review Framing'
-                      : 'Elevated Risk';
+                    : story.pre_scan_label === 'Claim supported'
+                      ? 'text-emerald-400'
+                      : 'text-amber-300';
 
                 return (
-                  <article key={story.id} className="p-5 transition-colors hover:bg-slate-800/35">
+                  <article key={story.id} className="row-hover-shift p-5 hover:bg-slate-800/35">
                     <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-xs text-slate-400">
                       <div>
                         <span className="font-semibold text-sky-400">{story.source}</span>
@@ -366,7 +339,9 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
                         <span>{story.source_category}</span>
                         <span aria-hidden="true" className="mx-2">·</span>
                         <span className={`font-semibold ${scanColor}`}>
-                          {scanText} ({story.pre_scan_risk_pct}% risk)
+                          {story.source_category === 'Fact-Check Desk'
+                            ? 'Published Fact-Check'
+                            : story.pre_scan_label}
                         </span>
                       </div>
                       <span>{getRelativeTime(story.published_at)}</span>
@@ -387,9 +362,9 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
                         <button
                           type="button"
                           onClick={() => onInspectLiveStory(story)}
-                          className="rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-1.5 font-semibold text-white transition-all hover:from-blue-500 hover:to-indigo-500"
+                          className="btn-tactile btn-primary-sheen rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-1.5 font-semibold text-white hover:from-blue-500 hover:to-indigo-500"
                         >
-                          Analyze in Forensic Engine
+                          Verify in Becon 2.0
                         </button>
                       )}
                       <a
@@ -408,204 +383,144 @@ export const BrowseViralTab: React.FC<BrowseViralTabProps> = ({
             )}
           </div>
         </>
-      ) : (
-        <>
-          {/* Compact Tabular Summary Strip for Curated Hoax Archive */}
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <SpotlightCard accent="blue" className="rounded-xl border border-slate-800 bg-[#111827] p-4">
-              <p className="font-mono-tabular text-xs text-slate-400">Monitored Cases</p>
-              <p className="font-mono-tabular mt-1 text-2xl font-bold text-slate-50">
-                {archiveStats.total_cases}
-              </p>
-            </SpotlightCard>
-            <SpotlightCard accent="rose" className="rounded-xl border border-slate-800 bg-[#111827] p-4">
-              <p className="font-mono-tabular text-xs text-slate-400">Active / Partly False</p>
-              <p className="font-mono-tabular mt-1 text-2xl font-bold text-rose-400">
-                {archiveStats.active_threats}
-              </p>
-            </SpotlightCard>
-            <SpotlightCard accent="emerald" className="rounded-xl border border-slate-800 bg-[#111827] p-4">
-              <p className="font-mono-tabular text-xs text-slate-400">Debunked</p>
-              <p className="font-mono-tabular mt-1 text-2xl font-bold text-emerald-400">
-                {archiveStats.debunked_today}
-              </p>
-            </SpotlightCard>
-            <SpotlightCard accent="violet" className="rounded-xl border border-slate-800 bg-[#111827] p-4">
-              <p className="font-mono-tabular text-xs text-slate-400">Tracked Shares</p>
-              <p className="font-mono-tabular mt-1 text-2xl font-bold text-violet-300">
-                {formatNumber(archiveStats.total_shares_today)}
-              </p>
-            </SpotlightCard>
+      )}
+
+      {/* HUMAN REVIEW QUEUE (Backed by /v1/feedback) */}
+      {feedMode === 'review' && (
+        <section className="space-y-4">
+          <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-4 text-xs leading-relaxed text-amber-100">
+            <strong className="font-semibold text-amber-300">Human-in-the-Loop Verification: </strong>
+            When users dispute a Becon AI result in the Verify tab, the case appears here for editorial review and calibration.
           </div>
 
-          {/* Archive Filter Bar */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <label htmlFor="filterPlatform" className="sr-only">
-                Filter by platform
-              </label>
-              <select
-                id="filterPlatform"
-                value={platformFilter}
-                onChange={(e) => setPlatformFilter(e.target.value)}
-                className="min-h-[40px] w-full rounded-lg border border-slate-700 bg-[#0d1526] px-3 py-2 text-sm text-slate-100 focus:border-sky-500"
-              >
-                <option value="">All Platforms</option>
-                <option value="twitter">Twitter</option>
-                <option value="facebook">Facebook</option>
-                <option value="whatsapp">WhatsApp</option>
-                <option value="youtube">YouTube</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="filterCategory" className="sr-only">
-                Filter by category
-              </label>
-              <select
-                id="filterCategory"
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="min-h-[40px] w-full rounded-lg border border-slate-700 bg-[#0d1526] px-3 py-2 text-sm text-slate-100 focus:border-sky-500"
-              >
-                <option value="">All Categories</option>
-                <option value="politics">Politics</option>
-                <option value="health">Health</option>
-                <option value="science">Science</option>
-                <option value="entertainment">Entertainment</option>
-                <option value="tech">Tech</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="filterStatus" className="sr-only">
-                Filter by status
-              </label>
-              <select
-                id="filterStatus"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="min-h-[40px] w-full rounded-lg border border-slate-700 bg-[#0d1526] px-3 py-2 text-sm text-slate-100 focus:border-sky-500"
-              >
-                <option value="">All Statuses</option>
-                <option value="active">Active</option>
-                <option value="debunked">Debunked</option>
-                <option value="unverified">Unverified</option>
-                <option value="partly_false">Partly False</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="filterSort" className="sr-only">
-                Sort feed
-              </label>
-              <select
-                id="filterSort"
-                value={sortOrder}
-                onChange={(e) => setSortOrder(e.target.value)}
-                className="min-h-[40px] w-full rounded-lg border border-slate-700 bg-[#0d1526] px-3 py-2 text-sm text-slate-100 focus:border-sky-500"
-              >
-                <option value="latest">Sort: Latest</option>
-                <option value="most_shared">Sort: Most Shared</option>
-                <option value="severity">Sort: Severity</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Archive Dispatch List */}
           <div className="divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800 bg-[#111827]">
-            {displayedArchiveItems.length === 0 ? (
+            {reviewLoading ? (
+              <div className="p-6 text-center text-xs text-slate-400">Loading review queue...</div>
+            ) : reviewQueue.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-400">
-                No threat dispatches match the selected filters.
+                No disputed verdicts in the review queue yet.
               </div>
             ) : (
-              displayedArchiveItems.map((item) => {
-                const statusText =
-                  item.status === 'unverified'
-                    ? 'Unverified'
-                    : item.status === 'debunked'
-                      ? 'Debunked'
-                      : item.status === 'partly_false'
-                        ? 'Partly False'
-                        : item.becon_analysis?.label || 'Active';
-
-                const statusColor =
-                  item.status === 'debunked'
-                    ? 'text-emerald-400'
-                    : item.status === 'unverified' || item.status === 'partly_false'
-                      ? 'text-amber-300'
-                      : 'text-rose-400';
-
-                return (
-                  <article key={item.id} className="p-5 transition-colors hover:bg-slate-800/35">
-                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-xs text-slate-400">
-                      <div>
-                        <span className="font-semibold uppercase text-slate-200">{item.severity} Severity</span>
-                        <span aria-hidden="true" className="mx-2">·</span>
-                        <span className="capitalize">{item.category}</span>
-                        <span aria-hidden="true" className="mx-2">·</span>
-                        <span className="uppercase">{item.claim_type}</span>
-                      </div>
-                      <span>{getRelativeTime(item.first_detected)}</span>
+              reviewQueue.map((item) => (
+                <article key={item.id} className="row-hover-shift p-5 hover:bg-slate-800/30">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-xs text-slate-400">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Flag className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                      <span className="uppercase text-sky-400">{item.input_mode}</span>
+                      <span>·</span>
+                      <span>Predicted: <strong className="text-slate-100">{item.predicted_label}</strong></span>
+                      <span>·</span>
+                      <span className={item.correct ? 'text-emerald-400' : 'text-rose-400'}>
+                        {item.correct ? 'Confirmed Accurate' : 'Disputed by User'}
+                      </span>
                     </div>
+                    <span>{getRelativeTime(item.timestamp)}</span>
+                  </div>
 
-                    <h3 className="font-editorial mt-2 text-lg font-bold text-slate-50">
+                  {item.excerpt_preview && (
+                    <p className="mt-2 text-sm text-slate-100">"{item.excerpt_preview}"</p>
+                  )}
+                  {item.notes && (
+                    <p className="mt-1 text-xs text-slate-400">Reviewer note: {item.notes}</p>
+                  )}
+
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleReviewStatus(item)}
+                      className={`btn-tactile inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-semibold ${
+                        item.status === 'reviewed'
+                          ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
+                          : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+                      }`}
+                    >
+                      {item.status === 'reviewed' ? (
+                        <>
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>Reviewed (Re-open)</span>
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="h-3.5 w-3.5" />
+                          <span>Open · Mark Reviewed</span>
+                        </>
+                      )}
+                    </button>
+
+                    {onLoadClaimToAnalyze && item.excerpt_preview && (
                       <button
                         type="button"
-                        onClick={() => setSelectedItem(item)}
-                        className="bg-transparent p-0 text-left text-inherit transition-colors hover:text-sky-400"
+                        onClick={() => onLoadClaimToAnalyze(item.excerpt_preview!)}
+                        className="btn-tactile btn-ghost-glow min-h-[34px] rounded-lg border border-slate-700 bg-slate-900 px-3 py-1 text-xs font-semibold text-slate-200 hover:text-white"
                       >
-                        {item.title}
+                        Re-Check in Verifier
                       </button>
-                    </h3>
-
-                    <p className="mt-1.5 max-w-[75ch] text-sm leading-relaxed text-slate-300">
-                      {item.summary}
-                    </p>
-
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 font-mono-tabular text-xs">
-                      <div className="flex flex-wrap items-center gap-2 text-slate-400">
-                        <span className={`font-semibold uppercase ${statusColor}`}>{statusText}</span>
-                        {item.becon_analysis?.confidence ? (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>Model Confidence {item.becon_analysis.confidence}%</span>
-                          </>
-                        ) : null}
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          {item.platforms.map((p) => `${p.name} ${formatNumber(p.shares)}`).join(', ')}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <strong className="text-slate-100">{formatNumber(item.total_shares)} total shares</strong>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setSelectedItem(item)}
-                        className="bg-transparent p-0 font-semibold text-sky-400 underline decoration-sky-500/40 underline-offset-4 hover:text-sky-300 hover:decoration-sky-300"
-                      >
-                        Open Case Dossier
-                      </button>
-                    </div>
-                  </article>
-                );
-              })
+                    )}
+                  </div>
+                </article>
+              ))
             )}
           </div>
+        </section>
+      )}
 
-          {visibleCount < filteredArchiveItems.length && (
-            <div className="text-center">
-              <button
-                type="button"
-                onClick={() => setVisibleCount((c) => c + 12)}
-                className="min-h-[40px] rounded-lg border border-slate-700 bg-[#131d31] px-5 py-2 text-xs font-semibold text-slate-100 hover:border-sky-500 hover:text-sky-300"
-              >
-                Load More Dispatches
-              </button>
-            </div>
-          )}
-        </>
+      {/* ILLUSTRATIVE SCAM & HOAX PATTERN EXAMPLES */}
+      {feedMode === 'patterns' && (
+        <section className="space-y-4">
+          <div className="rounded-xl border border-slate-800 bg-[#0d1526] p-4 text-xs text-slate-300">
+            <strong className="text-slate-100">Illustrative Pattern Library: </strong>
+            These clearly marked examples demonstrate recurring scam and hoax formats (digital arrest, KYC phishing, recycled photos) for training and testing. Live fact-checks are shown in the first tab.
+          </div>
+
+          <div className="divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800 bg-[#111827]">
+            {items.map((item) => (
+              <article key={item.id} className="row-hover-shift p-5 hover:bg-slate-800/35">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-xs text-slate-400">
+                  <div>
+                    <span className="font-semibold uppercase text-violet-300">Illustrative Pattern</span>
+                    <span aria-hidden="true" className="mx-2">·</span>
+                    <span className="capitalize">{item.category}</span>
+                    <span aria-hidden="true" className="mx-2">·</span>
+                    <span className="uppercase">{item.claim_type}</span>
+                  </div>
+                  <span className="font-semibold text-rose-400">{item.becon_analysis?.label}</span>
+                </div>
+
+                <h3 className="font-editorial mt-2 text-lg font-bold text-slate-50">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedItem(item)}
+                    className="bg-transparent p-0 text-left text-inherit hover:text-sky-400"
+                  >
+                    {item.title}
+                  </button>
+                </h3>
+                <p className="mt-1.5 max-w-[75ch] text-sm leading-relaxed text-slate-300">
+                  {item.summary}
+                </p>
+
+                <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+                  {onLoadClaimToAnalyze && (
+                    <button
+                      type="button"
+                      onClick={() => onLoadClaimToAnalyze(item.full_text)}
+                      className="btn-tactile btn-primary-sheen rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-1.5 font-semibold text-white hover:from-blue-500 hover:to-indigo-500"
+                    >
+                      Test Pattern in Verifier
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedItem(item)}
+                    className="btn-tactile bg-transparent p-0 font-semibold text-sky-400 underline decoration-sky-500/40 underline-offset-4 hover:text-sky-300"
+                  >
+                    Open Pattern Notes
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
       )}
 
       <CardDetailModal

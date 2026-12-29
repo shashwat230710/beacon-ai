@@ -1,1853 +1,851 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  AudioLines,
+  CheckCircle2,
+  ClipboardPaste,
+  FileImage,
   FileText,
-  Image as ImageIcon,
   Film,
-  Mic,
-  Link2,
-  Download,
+  Globe,
+  Loader2,
+  ScanSearch,
+  ShieldCheck,
+  Sparkles,
   Upload,
-  AlertCircle,
-  Check,
   X,
 } from 'lucide-react';
-import pressHarborSample from '../assets/images/press_harbor_sample_1797383418960.jpg';
-import { ClaimType, AnalysisResult, TextAnnotationSpan, VerdictLabel } from '../types';
 import {
-  analyzeText,
-  analyzeImage,
-  analyzeVideo,
+  AnalysisResult,
+  ClaimType,
+  ExtractedArticlePayload,
+  ShareableReportCard,
+  UiLanguage,
+  VerdictLabel,
+  WebVerificationResult,
+} from '../types';
+import { UI_TRANSLATIONS } from '../i18n/translations';
+import {
   analyzeAudio,
+  analyzeImage,
+  analyzeText,
   analyzeUrl,
+  analyzeVideo,
+  createC2paAiImageSampleFile,
+  createPaymentScreenshotSampleFile,
+  createSampleWavFile,
   createSplicedImageSampleFile,
   loadAuthenticImageSampleFile,
-  createSampleWavFile,
 } from '../services/analyzer';
+import {
+  createShareableReport,
+  fetchArticleFromServer,
+  ocrScreenshotOnServer,
+  runLiveWebVerification,
+  submitHumanReviewFeedback,
+} from '../services/webVerify';
 import { SAMPLE_TEXT_PRESETS } from '../data/seedData';
-import { BENCHMARK_DATASETS } from '../data/multiDatasets';
-import { DeepStudyPanel } from './DeepStudyPanel';
+import pressHarborSampleImg from '../assets/images/press_harbor_sample_1797383418960.jpg';
+import { ResultCard } from './ResultCard';
+import { ShareReportModal } from './ShareReportModal';
 
 interface AnalyzeTabProps {
+  lang: UiLanguage;
+  onChangeLang: (lang: UiLanguage) => void;
   initialText?: string;
   initialMode?: ClaimType;
   autoAnalyzeNonce?: number;
-  onOpenStudyGuide?: (mediaType: ClaimType) => void;
-  onRecordFeedback?: (feedback: {
+  onOpenStudyGuide: (mediaType: ClaimType) => void;
+  onRecordFeedback: (feedback: {
     correct: boolean;
     input_mode: ClaimType;
-    predicted_label: string;
+    predicted_label: VerdictLabel;
     notes: string;
   }) => void;
 }
 
-const MODE_OPTIONS: Array<{
-  id: ClaimType;
-  label: string;
-  icon: React.ReactNode;
-  activeClass: string;
-  buttonClass: string;
-  accentText: string;
-}> = [
-  {
-    id: 'text',
-    label: 'Text & Articles',
-    icon: <FileText className="h-3.5 w-3.5" aria-hidden="true" />,
-    activeClass: 'border-sky-400/50 bg-sky-500/20 text-sky-200 shadow-xs',
-    buttonClass: 'from-blue-600 to-sky-600 hover:from-blue-500 hover:to-sky-500',
-    accentText: 'text-sky-400',
-  },
-  {
-    id: 'image',
-    label: 'Image Forensics',
-    icon: <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />,
-    activeClass: 'border-violet-400/50 bg-violet-500/20 text-violet-200 shadow-xs',
-    buttonClass: 'from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500',
-    accentText: 'text-violet-400',
-  },
-  {
-    id: 'video',
-    label: 'Video Forensics',
-    icon: <Film className="h-3.5 w-3.5" aria-hidden="true" />,
-    activeClass: 'border-amber-400/50 bg-amber-500/20 text-amber-200 shadow-xs',
-    buttonClass: 'from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500',
-    accentText: 'text-amber-400',
-  },
-  {
-    id: 'audio',
-    label: 'Audio & Voice',
-    icon: <Mic className="h-3.5 w-3.5" aria-hidden="true" />,
-    activeClass: 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200 shadow-xs',
-    buttonClass: 'from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500',
-    accentText: 'text-emerald-400',
-  },
-  {
-    id: 'url',
-    label: 'URL & Domain',
-    icon: <Link2 className="h-3.5 w-3.5" aria-hidden="true" />,
-    activeClass: 'border-rose-400/50 bg-rose-500/20 text-rose-200 shadow-xs',
-    buttonClass: 'from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500',
-    accentText: 'text-rose-400',
-  },
-];
+type PipelineStepState = 'idle' | 'active' | 'done';
 
-function getVerdictDisplay(label: VerdictLabel): {
-  title: string;
-  textClass: string;
-  borderClass: string;
-  bgClass: string;
-  barClass: string;
-} {
-  if (label === 'Fake') {
-    return {
-      title: 'Likely Fabricated',
-      textClass: 'text-rose-400',
-      borderClass: 'border-rose-500/60',
-      bgClass: 'bg-rose-950/45',
-      barClass: 'bg-rose-500',
-    };
+const URL_ONLY_REGEX = /^(https?:\/\/[^\s]+|(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+\.[a-z]{2,}(?:\/[^\s]*)?)$/i;
+
+function detectInputType(text: string, file: File | null): ClaimType {
+  if (file) {
+    if (file.type.startsWith('image/')) return 'image';
+    if (file.type.startsWith('video/')) return 'video';
+    if (file.type.startsWith('audio/')) return 'audio';
   }
-  if (label === 'Misleading') {
-    return {
-      title: 'Misleading / Unverified',
-      textClass: 'text-amber-300',
-      borderClass: 'border-amber-500/60',
-      bgClass: 'bg-amber-950/40',
-      barClass: 'bg-amber-400',
-    };
+  const trimmed = text.trim();
+  if (trimmed && !trimmed.includes(' ') && URL_ONLY_REGEX.test(trimmed)) {
+    return 'url';
   }
-  return {
-    title: 'Credible Reporting',
-    textClass: 'text-emerald-400',
-    borderClass: 'border-emerald-500/60',
-    bgClass: 'bg-emerald-950/40',
-    barClass: 'bg-emerald-400',
-  };
+  return 'text';
 }
 
-export const AnalyzeTab: React.FC<AnalyzeTabProps> = ({
-  initialText,
-  initialMode,
-  autoAnalyzeNonce,
-  onOpenStudyGuide,
-  onRecordFeedback,
-}) => {
-  const [mode, setMode] = useState<ClaimType>(initialMode || 'text');
-  const [textInput, setTextInput] = useState(initialText || '');
-  const [activeBenchmark, setActiveBenchmark] = useState('ensemble');
-
-  // Image state
-  const [imageFile, setImageFile] = useState<File | null>(null);
-  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
-  const [imageBase64Payload, setImageBase64Payload] = useState<{ data: string; mimeType: string } | null>(null);
-  const [imageDimensions, setImageDimensions] = useState<{ width: number; height: number } | null>(null);
-  const [heatmapOpacity, setHeatmapOpacity] = useState(0.55);
-  const [imageDisplayMode, setImageDisplayMode] = useState<'side' | 'overlay'>('side');
-  const [isDragOverImage, setIsDragOverImage] = useState(false);
-
-  // Video state
-  const [videoMode, setVideoMode] = useState<'upload' | 'url'>('upload');
-  const [videoFile, setVideoFile] = useState<File | null>(null);
-  const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null);
-  const [videoDuration, setVideoDuration] = useState<number>(0);
-  const [videoUrl, setVideoUrl] = useState('');
-  const [selectedVideoFrame, setSelectedVideoFrame] = useState<number | null>(null);
-  const [isDragOverVideo, setIsDragOverVideo] = useState(false);
-
-  // Audio state
-  const [audioFile, setAudioFile] = useState<File | null>(null);
-  const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
-  const [audioTranscript, setAudioTranscript] = useState('');
-  const [isDragOverAudio, setIsDragOverAudio] = useState(false);
-
-  // URL state
-  const [urlInput, setUrlInput] = useState('');
-  const [urlExcerpt, setUrlExcerpt] = useState('');
-
-  // Execution state
-  const [isLoading, setIsLoading] = useState(false);
-  const [loadingStep, setLoadingStep] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<AnalysisResult | null>(null);
-  const [analyzedSourceText, setAnalyzedSourceText] = useState('');
-
-  const [selectedAnnotation, setSelectedAnnotation] = useState<TextAnnotationSpan | null>(null);
-
-  // Feedback state
-  const [feedbackChoice, setFeedbackChoice] = useState<boolean | null>(null);
-  const [feedbackNotes, setFeedbackNotes] = useState('');
-  const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
-
-  const resultsRef = useRef<HTMLDivElement>(null);
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const videoInputRef = useRef<HTMLInputElement>(null);
-  const audioInputRef = useRef<HTMLInputElement>(null);
-
-  const activeModeMeta = MODE_OPTIONS.find((m) => m.id === mode) || MODE_OPTIONS[0];
-
-  useEffect(() => {
-    if (initialText) {
-      setTextInput(initialText);
-      setMode('text');
-      if (autoAnalyzeNonce && autoAnalyzeNonce > 0 && initialText.trim().length >= 15) {
-        setError(null);
-        setSelectedAnnotation(null);
-        setFeedbackChoice(null);
-        setFeedbackNotes('');
-        setFeedbackSubmitted(false);
-        const res = analyzeText(initialText.trim(), undefined, activeBenchmark);
-        setAnalyzedSourceText(initialText.trim());
-        setResult(res);
-      }
-    }
-  }, [initialText, autoAnalyzeNonce, activeBenchmark]);
-
-  useEffect(() => {
-    if (initialMode) {
-      setMode(initialMode);
-    }
-  }, [initialMode]);
-
-  const LOADING_STEPS = [
-    'Validating input integrity and media headers',
-    'Extracting lexical, stylometric, or pixel/waveform features',
-    'Running calibrated multi-signal ensemble scoring',
-    'Compiling forensic dossier and verification study guide',
-  ];
-
-  const formatDuration = (sec: number) => {
-    const m = Math.floor(sec / 60);
-    const s = Math.floor(sec % 60);
-    return `${m}:${String(s).padStart(2, '0')}`;
-  };
-
-  const formatBytes = (bytes: number) => {
-    if (bytes === 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(1024));
-    return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`;
-  };
-
-  const handleImageSelect = (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      setError('Please choose an image file (JPG, PNG, or WebP).');
-      return;
-    }
-    if (file.size > 12 * 1024 * 1024) {
-      setError('Image too large. Maximum file size is 12 MB.');
-      return;
-    }
-    setError(null);
-    if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
-    setImageFile(file);
-    const url = URL.createObjectURL(file);
-    setImagePreviewUrl(url);
-
-    const img = new Image();
-    img.onload = () => {
-      setImageDimensions({
-        width: img.naturalWidth || img.width,
-        height: img.naturalHeight || img.height,
-      });
-    };
-    img.src = url;
-
+function fileToBase64(file: File): Promise<{ base64: string; mimeType: string }> {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = String(reader.result || '');
-      const comma = dataUrl.indexOf(',');
-      if (comma !== -1) {
-        setImageBase64Payload({
-          data: dataUrl.slice(comma + 1),
-          mimeType: file.type || 'image/jpeg',
-        });
-      }
+      const parts = dataUrl.split(',');
+      resolve({
+        base64: parts[1] || '',
+        mimeType: file.type || 'image/jpeg',
+      });
     };
+    reader.onerror = reject;
     reader.readAsDataURL(file);
-  };
+  });
+}
 
-  const removeImage = () => {
-    if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
-    setImageFile(null);
-    setImagePreviewUrl(null);
-    setImageBase64Payload(null);
-    setImageDimensions(null);
-    if (imageInputRef.current) imageInputRef.current.value = '';
-  };
+export const AnalyzeTab: React.FC<AnalyzeTabProps> = ({
+  lang,
+  onChangeLang,
+  initialText = '',
+  initialMode = 'text',
+  autoAnalyzeNonce = 0,
+  onOpenStudyGuide,
+  onRecordFeedback,
+}) => {
+  const t = UI_TRANSLATIONS[lang];
 
-  const handleLoadImageSample = async (variant: 'spliced' | 'authentic') => {
-    try {
-      setError(null);
-      const file =
-        variant === 'spliced'
-          ? await createSplicedImageSampleFile(pressHarborSample)
-          : await loadAuthenticImageSampleFile(pressHarborSample);
-      handleImageSelect(file);
-    } catch {
-      setError('Could not load sample press fixture.');
-    }
-  };
+  const [inputText, setInputText] = useState(initialText);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [filePreviewUrl, setFilePreviewUrl] = useState<string | null>(null);
+  const [manualModeOverride, setManualModeOverride] = useState<ClaimType | null>(null);
 
-  const handleVideoSelect = (file: File) => {
-    if (!file.type.startsWith('video/')) {
-      setError('Please choose a video file (MP4, MOV, or WebM).');
+  const [uploadConsent, setUploadConsent] = useState<boolean>(true);
+  const [autoFetchArticle, setAutoFetchArticle] = useState<boolean>(true);
+  const [autoScreenshotOcr, setAutoScreenshotOcr] = useState<boolean>(true);
+
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [extractedArticle, setExtractedArticle] = useState<ExtractedArticlePayload | null>(null);
+  const [result, setResult] = useState<AnalysisResult | null>(null);
+
+  const [webLoading, setWebLoading] = useState(false);
+  const [webError, setWebError] = useState<string | null>(null);
+  const [webResult, setWebResult] = useState<WebVerificationResult | null>(null);
+
+  const [sharingCard, setSharingCard] = useState(false);
+  const [shareModalCard, setShareModalCard] = useState<ShareableReportCard | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  const [pipelineSteps, setPipelineSteps] = useState<{
+    provenance: PipelineStepState;
+    detectors: PipelineStepState;
+    sources: PipelineStepState;
+  }>({
+    provenance: 'idle',
+    detectors: 'idle',
+    sources: 'idle',
+  });
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const detectedMode: ClaimType = selectedFile
+    ? detectInputType(inputText, selectedFile)
+    : manualModeOverride && !inputText.trim()
+      ? manualModeOverride
+      : detectInputType(inputText, null);
+
+  useEffect(() => {
+    if (!selectedFile) {
+      setFilePreviewUrl(null);
       return;
     }
-    if (file.size > 100 * 1024 * 1024) {
-      setError('Video too large. Maximum file size is 100 MB.');
+    const url = URL.createObjectURL(selectedFile);
+    setFilePreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [selectedFile]);
+
+  // Handle external injection from Live Wire / Hero / Study Hub
+  useEffect(() => {
+    if (initialMode && initialMode !== 'text' && !initialText) {
+      setManualModeOverride(initialMode);
+    }
+  }, [initialMode, initialText]);
+
+  useEffect(() => {
+    if (initialText && autoAnalyzeNonce > 0) {
+      setSelectedFile(null);
+      setInputText(initialText);
+      setManualModeOverride(null);
+      void runAnalysis({ overrideText: initialText, overrideFile: null });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialText, autoAnalyzeNonce]);
+
+  const attachFile = (file: File) => {
+    if (file.size > 45 * 1024 * 1024) {
+      setErrorMsg('File exceeds the 45MB local browser analysis limit.');
       return;
     }
-    setError(null);
-    if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
-    setVideoFile(file);
-    const url = URL.createObjectURL(file);
-    setVideoPreviewUrl(url);
-    const vid = document.createElement('video');
-    vid.preload = 'metadata';
-    vid.src = url;
-    vid.onloadedmetadata = () => setVideoDuration(vid.duration || 0);
+    setErrorMsg(null);
+    setSelectedFile(file);
+    setManualModeOverride(null);
   };
 
-  const removeVideo = () => {
-    if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
-    setVideoFile(null);
-    setVideoPreviewUrl(null);
-    setVideoDuration(0);
-    setSelectedVideoFrame(null);
-    if (videoInputRef.current) videoInputRef.current.value = '';
-  };
-
-  const handleAudioSelect = (file: File) => {
-    if (!file.type.startsWith('audio/') && !/\.(wav|mp3|ogg|m4a|flac)$/i.test(file.name)) {
-      setError('Please choose an audio file (WAV, MP3, OGG, or M4A).');
-      return;
-    }
-    if (file.size > 30 * 1024 * 1024) {
-      setError('Audio file too large. Maximum file size is 30 MB.');
-      return;
-    }
-    setError(null);
-    if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
-    setAudioFile(file);
-    setAudioPreviewUrl(URL.createObjectURL(file));
-  };
-
-  const removeAudio = () => {
-    if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
-    setAudioFile(null);
-    setAudioPreviewUrl(null);
-    if (audioInputRef.current) audioInputRef.current.value = '';
-  };
-
-  const handleLoadAudioSample = (variant: 'synthetic' | 'organic') => {
-    setError(null);
-    const file = createSampleWavFile(variant);
-    handleAudioSelect(file);
-    if (variant === 'synthetic') {
-      setAudioTranscript(
-        'URGENT leaked call: insiders confirm bank officials secretly conspired to freeze accounts overnight. Share before it is deleted!'
-      );
-    } else {
-      setAudioTranscript(
-        'According to the quarterly municipal report released Tuesday, engineers confirmed bridge safety standards met regulatory benchmarks.'
-      );
-    }
-  };
-
-  const runAnalysis = async () => {
-    setError(null);
-    setResult(null);
-    setSelectedAnnotation(null);
-    setFeedbackChoice(null);
-    setFeedbackNotes('');
-    setFeedbackSubmitted(false);
-
-    if (mode === 'text') {
-      if (textInput.trim().length < 20) {
-        setError('Enter at least 20 characters of text for multi-signal forensic analysis.');
-        return;
-      }
-    } else if (mode === 'image' && !imageFile) {
-      setError('Upload an image or load one of the built-in press samples first.');
-      return;
-    } else if (mode === 'video') {
-      if (videoMode === 'upload' && !videoFile) {
-        setError('Upload a video file first.');
-        return;
-      }
-      if (videoMode === 'url' && !videoUrl.trim()) {
-        setError('Paste a video URL first.');
-        return;
-      }
-    } else if (mode === 'audio' && !audioFile) {
-      setError('Upload an audio recording or load one of the built-in voice samples first.');
-      return;
-    } else if (mode === 'url' && !urlInput.trim()) {
-      setError('Enter a website or article URL first.');
-      return;
-    }
-
-    setIsLoading(true);
-    setLoadingStep(0);
-
-    const stepTimer = window.setInterval(() => {
-      setLoadingStep((prev) => (prev < LOADING_STEPS.length - 1 ? prev + 1 : prev));
-    }, 180);
-
-    try {
-      let res: AnalysisResult;
-      if (mode === 'text') {
-        const trimmed = textInput.trim();
-        setAnalyzedSourceText(trimmed);
-        res = analyzeText(trimmed, undefined, activeBenchmark);
-      } else if (mode === 'image') {
-        setAnalyzedSourceText('');
-        res = await analyzeImage(imageFile!);
-      } else if (mode === 'video') {
-        if (videoMode === 'upload') {
-          setAnalyzedSourceText('');
-          res = await analyzeVideo(videoFile!);
-        } else {
-          setAnalyzedSourceText('');
-          res = await analyzeUrl(videoUrl.trim());
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith('image/')) {
+        const blob = items[i].getAsFile();
+        if (blob) {
+          e.preventDefault();
+          const pastedFile = new File([blob], `pasted_screenshot_${Date.now()}.png`, {
+            type: blob.type || 'image/png',
+          });
+          attachFile(pastedFile);
+          return;
         }
-      } else if (mode === 'audio') {
-        setAnalyzedSourceText(audioTranscript.trim());
-        res = await analyzeAudio(audioFile!, audioTranscript.trim() || undefined);
+      }
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    const droppedFile = e.dataTransfer.files?.[0];
+    if (droppedFile) {
+      attachFile(droppedFile);
+    }
+  };
+
+  const runAnalysis = async (opts?: {
+    overrideText?: string;
+    overrideFile?: File | null;
+    hintPaymentScreenshot?: boolean;
+    hintOcrText?: string;
+  }) => {
+    const activeText = opts?.overrideText !== undefined ? opts.overrideText : inputText;
+    const activeFile = opts?.overrideFile !== undefined ? opts.overrideFile : selectedFile;
+    const mode = detectInputType(activeText, activeFile);
+
+    if (!activeFile && activeText.trim().length < 8) {
+      setErrorMsg('Paste a link, forward, claim, or attach a screenshot / media file to verify.');
+      return;
+    }
+
+    setErrorMsg(null);
+    setWebError(null);
+    setWebResult(null);
+    setExtractedArticle(null);
+    setIsAnalyzing(true);
+    setPipelineSteps({ provenance: 'active', detectors: 'idle', sources: 'idle' });
+
+    try {
+      let analysis: AnalysisResult;
+
+      if (mode === 'url') {
+        let fetched: ExtractedArticlePayload | null = null;
+        if (uploadConsent && autoFetchArticle) {
+          try {
+            fetched = await fetchArticleFromServer(activeText.trim());
+            setExtractedArticle(fetched);
+          } catch (err) {
+            // Non-fatal: still run URL pedigree forensics even if target site blocks automated fetch
+            setErrorMsg(
+              err instanceof Error
+                ? `${err.message} — Completed domain pedigree audit below.`
+                : 'Target website could not be fetched; completed domain audit.'
+            );
+          }
+        }
+        setPipelineSteps({ provenance: 'done', detectors: 'active', sources: 'idle' });
+        const combinedExcerpt = fetched
+          ? [fetched.title, fetched.excerpt].filter(Boolean).join('. ')
+          : undefined;
+        analysis = await analyzeUrl(activeText.trim(), combinedExcerpt);
+      } else if (mode === 'image' && activeFile) {
+        let ocrText = opts?.hintOcrText || activeText.trim();
+        let isPaymentReceipt = Boolean(opts?.hintPaymentScreenshot);
+
+        if (!ocrText && uploadConsent && autoScreenshotOcr && activeFile.size <= 4_200_000) {
+          try {
+            const { base64, mimeType } = await fileToBase64(activeFile);
+            const ocr = await ocrScreenshotOnServer({ imageBase64: base64, imageMimeType: mimeType });
+            if (ocr.extracted_text) ocrText = ocr.extracted_text;
+            if (ocr.is_payment_receipt) isPaymentReceipt = true;
+          } catch {
+            // Gracefully continue with local C2PA + visual pixel clues if OCR API key isn't configured
+          }
+        }
+
+        setPipelineSteps({ provenance: 'done', detectors: 'active', sources: 'idle' });
+        analysis = await analyzeImage(activeFile, {
+          ocrText,
+          isPaymentReceipt,
+        });
+      } else if (mode === 'video' && activeFile) {
+        setPipelineSteps({ provenance: 'done', detectors: 'active', sources: 'idle' });
+        analysis = await analyzeVideo(activeFile);
+      } else if (mode === 'audio' && activeFile) {
+        setPipelineSteps({ provenance: 'done', detectors: 'active', sources: 'idle' });
+        analysis = await analyzeAudio(activeFile, activeText.trim() || undefined);
       } else {
-        setAnalyzedSourceText(urlExcerpt.trim());
-        res = await analyzeUrl(urlInput.trim(), urlExcerpt.trim() || undefined);
+        setPipelineSteps({ provenance: 'done', detectors: 'active', sources: 'idle' });
+        analysis = analyzeText(activeText.trim());
       }
 
-      window.clearInterval(stepTimer);
-      setLoadingStep(LOADING_STEPS.length - 1);
-
-      window.setTimeout(() => {
-        setIsLoading(false);
-        setResult(res);
-        window.setTimeout(() => {
-          resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 60);
-      }, 220);
+      setResult(analysis);
+      setPipelineSteps({ provenance: 'done', detectors: 'done', sources: 'idle' });
     } catch (err: unknown) {
-      window.clearInterval(stepTimer);
-      setIsLoading(false);
-      setError(err instanceof Error ? err.message : 'An unexpected error occurred during analysis.');
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to complete verification.');
+      setPipelineSteps({ provenance: 'idle', detectors: 'idle', sources: 'idle' });
+    } finally {
+      setIsAnalyzing(false);
     }
   };
 
-  const handleFeedbackSubmit = () => {
-    if (feedbackChoice === null || !result) return;
-    onRecordFeedback?.({
-      correct: feedbackChoice,
-      input_mode: mode,
-      predicted_label: result.label,
-      notes: feedbackNotes,
-    });
-    setFeedbackSubmitted(true);
-  };
-
-  const handleExportDossier = () => {
+  const handleRunLiveEvidenceCheck = async () => {
     if (!result) return;
-    const lines = [
-      '========================================================',
-      'BECON AI — FORENSIC MEDIA VERIFICATION DOSSIER',
-      '========================================================',
-      `Generated: ${new Date().toISOString()}`,
-      `Media Type: ${result.media_type.toUpperCase()}`,
-      `Verdict: ${result.label.toUpperCase()} (${result.confidence}% confidence)`,
-      `Probability Split: Fake ${result.probability_fake}% | Real ${result.probability_real}%`,
-      '',
-      'ASSESSMENT SUMMARY:',
-      result.explanation,
-      '',
-      'SUB-MODEL ENSEMBLE SCORES:',
-      ...(result.sub_models || []).map(
-        (m) => `  - ${m.name} (weight ${Math.round(m.weight * 100)}%): ${m.fake_probability}% risk — ${m.summary}`
-      ),
-      '',
-      'RECOMMENDED VERIFICATION CHECKLIST:',
-      ...result.deep_study.verification_checklist.map((c, idx) => `  ${idx + 1}. ${c.step}: ${c.detail}`),
-      '',
-      'AUTHORITATIVE RESOURCES:',
-      ...result.deep_study.resources.map((r) => `  - ${r.name} (${r.category}): ${r.url}`),
-      '========================================================',
-    ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-    const downloadUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = downloadUrl;
-    a.download = `becon-forensic-dossier-${Date.now()}.txt`;
-    a.click();
-    URL.revokeObjectURL(downloadUrl);
-  };
-
-  const renderInlineAnnotatedText = (source: string, spans: TextAnnotationSpan[]) => {
-    if (!source || spans.length === 0) return null;
-    const nodes: React.ReactNode[] = [];
-    let cursor = 0;
-
-    spans.forEach((span, idx) => {
-      if (span.start > cursor) {
-        nodes.push(<span key={`plain-${idx}`}>{source.slice(cursor, span.start)}</span>);
-      }
-      const isCredible = span.type === 'credible_attribution';
-      const isHighRisk = span.type === 'conspiracy' || span.type === 'emotional';
-      const styleClasses = isCredible
-        ? 'bg-emerald-500/20 text-emerald-200 border-b-2 border-emerald-400'
-        : isHighRisk
-          ? 'bg-rose-500/20 text-rose-200 border-b-2 border-rose-400'
-          : 'bg-amber-500/20 text-amber-200 border-b-2 border-amber-400';
-
-      nodes.push(
-        <button
-          key={`span-${idx}`}
-          type="button"
-          onClick={() => setSelectedAnnotation(span)}
-          className={`inline cursor-pointer rounded-xs px-1 py-0.5 font-medium transition-opacity hover:opacity-85 ${styleClasses}`}
-          title={`${span.label}: ${span.description}`}
-        >
-          {source.slice(span.start, span.end)}
-        </button>
-      );
-      cursor = span.end;
-    });
-
-    if (cursor < source.length) {
-      nodes.push(<span key="tail">{source.slice(cursor)}</span>);
+    if (!uploadConsent) {
+      setWebError('Please check the consent box above before sending content to server evidence check.');
+      return;
     }
-    return nodes;
+
+    setWebLoading(true);
+    setWebError(null);
+    setPipelineSteps((p) => ({ ...p, sources: 'active' }));
+
+    try {
+      let imageBase64: string | undefined;
+      let imageMimeType: string | undefined;
+      if (selectedFile && selectedFile.type.startsWith('image/') && selectedFile.size <= 4_200_000) {
+        const encoded = await fileToBase64(selectedFile);
+        imageBase64 = encoded.base64;
+        imageMimeType = encoded.mimeType;
+      }
+
+      const contentForCheck =
+        result.extracted_ocr_text ||
+        (extractedArticle
+          ? `${extractedArticle.title}. ${extractedArticle.excerpt}`
+          : inputText.trim());
+
+      const webRes = await runLiveWebVerification({
+        mediaType: result.media_type,
+        content: contentForCheck || undefined,
+        url: result.media_type === 'url' ? inputText.trim() : undefined,
+        imageBase64,
+        imageMimeType,
+      });
+
+      setWebResult(webRes);
+      setPipelineSteps({ provenance: 'done', detectors: 'done', sources: 'done' });
+    } catch (err: unknown) {
+      setWebError(err instanceof Error ? err.message : 'Live evidence check failed.');
+      setPipelineSteps((p) => ({ ...p, sources: 'idle' }));
+    } finally {
+      setWebLoading(false);
+    }
   };
 
-  const verdictStyle = result ? getVerdictDisplay(result.label) : null;
+  const handleCreateShareCard = async () => {
+    if (!result) return;
+    setSharingCard(true);
+    const effectiveVerdict: VerdictLabel =
+      webResult?.verdict_label &&
+      webResult.verdict_label !== 'Not enough evidence' &&
+      result.label === 'Not enough evidence'
+        ? webResult.verdict_label
+        : result.label;
+
+    const payload: Omit<ShareableReportCard, 'slug' | 'created_at'> = {
+      media_type: result.media_type,
+      verdict: effectiveVerdict,
+      dual_assessment: {
+        ai_media_question: result.dual_assessment.ai_media_question,
+        claim_truth_question: {
+          status: webResult?.verdict_label || result.dual_assessment.claim_truth_question.status,
+          summary: webResult?.summary || result.dual_assessment.claim_truth_question.summary,
+        },
+      },
+      top_reasons: result.top_reasons.slice(0, 3),
+      next_step: result.what_to_do_next[0] || '',
+      excerpt_preview: (
+        result.extracted_ocr_text ||
+        extractedArticle?.title ||
+        inputText ||
+        selectedFile?.name ||
+        ''
+      ).slice(0, 260),
+      scam_category: result.scam_shield?.flagged ? result.scam_shield.matches[0]?.title : undefined,
+      sources: webResult?.sources || [],
+    };
+
+    try {
+      const created = await createShareableReport(payload);
+      setShareModalCard(created);
+    } catch {
+      // Fallback local share card if server unreachable
+      setShareModalCard({
+        ...payload,
+        slug: `local-${Date.now().toString(36)}`,
+        created_at: new Date().toISOString(),
+      });
+    } finally {
+      setSharingCard(false);
+    }
+  };
+
+  const handleSubmitReview = async (feedback: {
+    correct: boolean;
+    input_mode: ClaimType;
+    predicted_label: VerdictLabel;
+    notes: string;
+    excerpt: string;
+  }) => {
+    onRecordFeedback(feedback);
+    try {
+      await submitHumanReviewFeedback({
+        input_mode: feedback.input_mode,
+        excerpt_preview: feedback.excerpt,
+        predicted_label: feedback.predicted_label,
+        correct: feedback.correct,
+        notes: feedback.notes,
+      });
+    } catch {
+      // Already stored locally via onRecordFeedback
+    }
+  };
+
+  // 1-Click Realistic Becon 2.0 Test Samples
+  const loadTextSample = (text: string) => {
+    setSelectedFile(null);
+    setManualModeOverride(null);
+    setInputText(text);
+    void runAnalysis({ overrideText: text, overrideFile: null });
+  };
+
+  const loadSampleImage = async (variant: 'c2pa_ai' | 'leica' | 'spliced' | 'upi') => {
+    setErrorMsg(null);
+    setInputText('');
+    try {
+      let file: File;
+      let hintPayment = false;
+      let hintOcr: string | undefined;
+
+      if (variant === 'c2pa_ai') {
+        file = await createC2paAiImageSampleFile(pressHarborSampleImg);
+      } else if (variant === 'leica') {
+        file = await loadAuthenticImageSampleFile(pressHarborSampleImg);
+      } else if (variant === 'upi') {
+        file = await createPaymentScreenshotSampleFile();
+        hintPayment = true;
+        hintOcr = 'UPI Payment Successful ₹ 14,500.00 Paid to Merchant Account UTR Ref No 431298041122';
+      } else {
+        file = await createSplicedImageSampleFile(pressHarborSampleImg);
+      }
+      setSelectedFile(file);
+      await runAnalysis({
+        overrideText: '',
+        overrideFile: file,
+        hintPaymentScreenshot: hintPayment,
+        hintOcrText: hintOcr,
+      });
+    } catch {
+      setErrorMsg('Could not prepare sample image in browser.');
+    }
+  };
+
+  const loadSampleAudio = async (variant: 'synthetic' | 'organic') => {
+    const file = createSampleWavFile(variant);
+    setInputText('');
+    setSelectedFile(file);
+    await runAnalysis({ overrideText: '', overrideFile: file });
+  };
+
+  const modeBadgeLabel: Record<ClaimType, string> = {
+    text: 'Text / Forward',
+    url: 'Web Article URL',
+    image: 'Image / Screenshot',
+    video: 'Video Clip',
+    audio: 'Audio / Voice Note',
+  };
+
+  const ModeIcon =
+    detectedMode === 'url'
+      ? Globe
+      : detectedMode === 'image'
+        ? FileImage
+        : detectedMode === 'video'
+          ? Film
+          : detectedMode === 'audio'
+            ? AudioLines
+            : FileText;
 
   return (
-    <div className="fade-in-panel py-8" id="analyze-workspace">
-      {/* Workspace Header & 5-Modality Color-Coded Segmented Control */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-800 pb-5">
+    <section id="workspace" aria-label="Unified verification workspace" className="py-10">
+      {/* Workspace Header + Language Switch (EN | हिन्दी | मराठी) */}
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className={`font-mono-tabular text-xs font-medium ${activeModeMeta.accentText}`}>
-            Multi-Modal Forensic Engine
+          <p className="font-mono-tabular text-xs font-medium text-sky-400">
+            Becon AI 2.0 · Unified Verification Workspace
           </p>
-          <h2 className="font-editorial mt-1 text-2xl font-bold text-slate-50">
-            Submit media for inspection
+          <h2 className="font-editorial mt-1 text-2xl font-bold text-slate-50 sm:text-3xl">
+            Paste anything to verify origin &amp; truth
           </h2>
         </div>
 
+        {/* Multilingual Switch */}
         <div
-          role="tablist"
-          aria-label="Media inspection mode"
-          className="flex flex-wrap gap-1.5 rounded-xl border border-slate-800 bg-[#0d1526] p-1.5"
+          role="group"
+          aria-label="Interface language"
+          className="inline-flex self-start rounded-lg border border-slate-700/90 bg-[#0d1526] p-1 sm:self-auto"
         >
-          {MODE_OPTIONS.map((opt) => {
-            const active = mode === opt.id;
+          {(['en', 'hi', 'mr'] as UiLanguage[]).map((code) => {
+            const active = lang === code;
+            const label = code === 'en' ? 'EN' : code === 'hi' ? 'हिन्दी' : 'मराठी';
             return (
               <button
-                key={opt.id}
-                role="tab"
+                key={code}
                 type="button"
-                aria-selected={active}
-                onClick={() => {
-                  setMode(opt.id);
-                  setError(null);
-                  setResult(null);
-                }}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                onClick={() => onChangeLang(code)}
+                aria-pressed={active}
+                className={`btn-tactile rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                   active
-                    ? opt.activeClass
-                    : 'border-transparent bg-transparent text-slate-400 hover:bg-slate-800/70 hover:text-slate-100'
+                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white'
+                    : 'bg-transparent text-slate-300 hover:text-white'
                 }`}
               >
-                {opt.icon}
-                <span>{opt.label}</span>
+                {label}
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* INPUT SURFACE */}
-      <div className="mt-6 rounded-xl border border-slate-800 bg-[#111827] p-6 shadow-xl shadow-black/20">
-        {/* TEXT MODE */}
-        {mode === 'text' && (
-          <div>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <label htmlFor="textInput" className="text-sm font-semibold text-slate-100">
-                Article, headline, or claim excerpt
-              </label>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-mono-tabular text-xs text-slate-400">Calibration:</span>
-                <button
-                  type="button"
-                  onClick={() => setActiveBenchmark('ensemble')}
-                  className={`min-h-[32px] whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
-                    activeBenchmark === 'ensemble'
-                      ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
-                      : 'border-slate-700 bg-[#0d1526] text-slate-300 hover:border-slate-500 hover:text-white'
-                  }`}
-                >
-                  Ensemble
-                </button>
-                {BENCHMARK_DATASETS.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setActiveBenchmark(b.id)}
-                    className={`min-h-[32px] whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
-                      activeBenchmark === b.id
-                        ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
-                        : 'border-slate-700 bg-[#0d1526] text-slate-300 hover:border-slate-500 hover:text-white'
-                    }`}
-                  >
-                    {b.name.split(' ')[0]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <textarea
-              id="textInput"
-              value={textInput}
-              onChange={(e) => setTextInput(e.target.value)}
-              maxLength={50000}
-              rows={6}
-              placeholder="Paste a news article, political claim, health headline, or viral message for multi-model TF-IDF, stylometric, and propaganda inspection..."
-              className="w-full resize-y rounded-lg border border-slate-700 bg-[#0b1120] p-4 text-base leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-sky-500"
-            />
-
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-              <span className="font-mono-tabular">
-                {textInput.length.toLocaleString()} / 50,000 characters
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                <span>Try a sample:</span>
-                {SAMPLE_TEXT_PRESETS.map((p, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => {
-                      setTextInput(p.text);
-                      setError(null);
-                    }}
-                    className="rounded-lg border border-slate-700 bg-[#131d31] px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-sky-500 hover:text-sky-300"
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={runAnalysis}
-                className={`min-h-[44px] w-full whitespace-nowrap rounded-lg bg-gradient-to-r px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-950/50 transition-all duration-150 disabled:opacity-50 sm:w-auto ${activeModeMeta.buttonClass}`}
-              >
-                {isLoading ? 'Analyzing...' : 'Run Multi-Signal Forensic Analysis'}
-              </button>
-            </div>
+      {/* UNIFIED SINGLE INPUT BOX (accepts link, text, file, or pasted screenshot + auto-detects type) */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragOver(true);
+        }}
+        onDragLeave={() => setIsDragOver(false)}
+        onDrop={handleDrop}
+        className={`rounded-2xl border bg-[#111827] p-5 transition-colors sm:p-6 ${
+          isDragOver ? 'border-sky-400 bg-sky-950/20' : 'border-slate-700/80'
+        }`}
+      >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 font-mono-tabular text-xs font-medium text-slate-300">
+            <ModeIcon className="h-4 w-4 text-sky-400" aria-hidden="true" />
+            <span>
+              Auto-detected: <strong className="text-white">{modeBadgeLabel[detectedMode]}</strong>
+            </span>
           </div>
-        )}
 
-        {/* IMAGE MODE */}
-        {mode === 'image' && (
-          <div>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-slate-100">
-                  5-Signal Pixel &amp; Provenance Forensics
-                </p>
-                <p className="text-xs text-slate-300">
-                  Runs Error Level Analysis (ELA), Laplacian PRNU noise, chromatic alignment, JPEG 8×8 grid artifacts, and binary EXIF/C2PA inspection.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleLoadImageSample('spliced')}
-                  className="min-h-[36px] whitespace-nowrap rounded-lg border border-violet-500/40 bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-violet-200 transition-colors hover:border-violet-400 hover:bg-violet-500/25"
-                >
-                  Load Sample: Spliced Composite
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleLoadImageSample('authentic')}
-                  className="min-h-[36px] whitespace-nowrap rounded-lg border border-slate-700 bg-[#131d31] px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
-                >
-                  Load Sample: Authentic Press Photo
-                </button>
-              </div>
-            </div>
-
-            {!imagePreviewUrl ? (
-              <div
-                onClick={() => imageInputRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragOverImage(true);
-                }}
-                onDragLeave={() => setIsDragOverImage(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setIsDragOverImage(false);
-                  if (e.dataTransfer.files[0]) handleImageSelect(e.dataTransfer.files[0]);
-                }}
-                className={`cursor-pointer rounded-xl border-2 border-dashed p-10 text-center transition-colors ${
-                  isDragOverImage
-                    ? 'border-violet-400 bg-violet-950/30'
-                    : 'border-slate-700 bg-[#0b1120] hover:border-violet-500/70'
-                }`}
-              >
-                <Upload className="mx-auto h-6 w-6 text-violet-400" aria-hidden="true" />
-                <p className="mt-2 text-sm font-semibold text-slate-100">
-                  Drop a photograph here or click to select a file
-                </p>
-                <p className="mt-1 font-mono-tabular text-xs text-slate-400">
-                  JPG, PNG, WebP · Up to 12 MB · Processed locally in browser
-                </p>
-                <input
-                  ref={imageInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) handleImageSelect(e.target.files[0]);
-                  }}
-                />
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-700 bg-[#0b1120] p-4">
-                <img
-                  src={imagePreviewUrl}
-                  alt="Selected image for forensic inspection"
-                  className="h-20 w-24 shrink-0 rounded-lg border border-slate-700 object-cover"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-slate-100">{imageFile?.name}</p>
-                  <p className="mt-0.5 font-mono-tabular text-xs text-slate-400">
-                    {imageFile && formatBytes(imageFile.size)}
-                    {imageDimensions && ` · ${imageDimensions.width} × ${imageDimensions.height} px`}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={removeImage}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/30 px-3 py-1.5 text-xs font-medium text-rose-300 hover:border-rose-400 hover:text-rose-200"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  Remove
-                </button>
-              </div>
-            )}
-
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                disabled={isLoading || !imageFile}
-                onClick={runAnalysis}
-                className={`min-h-[44px] w-full whitespace-nowrap rounded-lg bg-gradient-to-r px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-violet-950/50 transition-all disabled:opacity-50 sm:w-auto ${activeModeMeta.buttonClass}`}
-              >
-                {isLoading ? 'Running Pixel Forensics...' : 'Run 5-Signal Image Forensics'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* VIDEO MODE */}
-        {mode === 'video' && (
-          <div>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-slate-100">
-                  Keyframe ELA &amp; Inter-Frame Temporal Forensics
-                </p>
-                <p className="text-xs text-slate-300">
-                  Extracts 8 evenly spaced keyframes to measure per-frame compression error, histogram jumps, and sharpness stability.
-                </p>
-              </div>
-              <div className="flex gap-1 rounded-lg border border-slate-800 bg-[#0d1526] p-1">
-                <button
-                  type="button"
-                  onClick={() => setVideoMode('upload')}
-                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                    videoMode === 'upload'
-                      ? 'bg-amber-500/20 text-amber-200'
-                      : 'text-slate-400 hover:text-slate-100'
-                  }`}
-                >
-                  Upload Video
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVideoMode('url')}
-                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                    videoMode === 'url'
-                      ? 'bg-amber-500/20 text-amber-200'
-                      : 'text-slate-400 hover:text-slate-100'
-                  }`}
-                >
-                  Inspect Video URL
-                </button>
-              </div>
-            </div>
-
-            {videoMode === 'upload' ? (
-              !videoPreviewUrl ? (
-                <div
-                  onClick={() => videoInputRef.current?.click()}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setIsDragOverVideo(true);
-                  }}
-                  onDragLeave={() => setIsDragOverVideo(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setIsDragOverVideo(false);
-                    if (e.dataTransfer.files[0]) handleVideoSelect(e.dataTransfer.files[0]);
-                  }}
-                  className={`cursor-pointer rounded-xl border-2 border-dashed p-10 text-center transition-colors ${
-                    isDragOverVideo
-                      ? 'border-amber-400 bg-amber-950/30'
-                      : 'border-slate-700 bg-[#0b1120] hover:border-amber-500/70'
-                  }`}
-                >
-                  <Upload className="mx-auto h-6 w-6 text-amber-400" aria-hidden="true" />
-                  <p className="mt-2 text-sm font-semibold text-slate-100">
-                    Drop a video clip here or click to select a file
-                  </p>
-                  <p className="mt-1 font-mono-tabular text-xs text-slate-400">
-                    MP4, MOV, WebM · Up to 100 MB · Real HTML5 keyframe extraction
-                  </p>
-                  <input
-                    ref={videoInputRef}
-                    type="file"
-                    accept="video/mp4,video/quicktime,video/webm"
-                    className="hidden"
-                    onChange={(e) => {
-                      if (e.target.files?.[0]) handleVideoSelect(e.target.files[0]);
-                    }}
-                  />
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-700 bg-[#0b1120] p-4">
-                  <video
-                    src={videoPreviewUrl}
-                    muted
-                    className="h-20 w-28 shrink-0 rounded-lg border border-slate-700 bg-black object-cover"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-slate-100">{videoFile?.name}</p>
-                    <p className="mt-0.5 font-mono-tabular text-xs text-slate-400">
-                      Duration: {formatDuration(videoDuration)} · {videoFile && formatBytes(videoFile.size)}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={removeVideo}
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/30 px-3 py-1.5 text-xs font-medium text-rose-300 hover:border-rose-400 hover:text-rose-200"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    Remove
-                  </button>
-                </div>
-              )
-            ) : (
-              <div>
-                <label htmlFor="videoUrlInput" className="mb-1.5 block text-xs font-semibold text-slate-200">
-                  Video platform or news clip URL
-                </label>
-                <input
-                  id="videoUrlInput"
-                  type="url"
-                  value={videoUrl}
-                  onChange={(e) => setVideoUrl(e.target.value)}
-                  placeholder="https://youtube.com/watch?v=..."
-                  className="min-h-[42px] w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3.5 py-2 font-mono-tabular text-sm text-slate-100 placeholder:text-slate-500 focus:border-amber-500"
-                />
-                <p className="mt-2 text-xs text-slate-400">
-                  Audits the source URL pedigree and provides direct InVID/WeVerify &amp; keyframe verification steps. Upload a local video file for direct pixel-level keyframe extraction.
-                </p>
-              </div>
-            )}
-
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                disabled={
-                  isLoading ||
-                  (videoMode === 'upload' && !videoFile) ||
-                  (videoMode === 'url' && !videoUrl.trim())
-                }
-                onClick={runAnalysis}
-                className={`min-h-[44px] w-full whitespace-nowrap rounded-lg bg-gradient-to-r px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-amber-950/50 transition-all disabled:opacity-50 sm:w-auto ${activeModeMeta.buttonClass}`}
-              >
-                {isLoading ? 'Extracting Keyframes...' : 'Run Video Forensics'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* AUDIO MODE */}
-        {mode === 'audio' && (
-          <div>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-slate-100">
-                  Acoustic Waveform &amp; Voice-Clone Forensics
-                </p>
-                <p className="text-xs text-slate-300">
-                  Uses Web Audio DSP to inspect digital silence-floor flatness, splice discontinuities, and vocoder zero-crossing variance.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleLoadAudioSample('synthetic')}
-                  className="min-h-[36px] whitespace-nowrap rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:border-emerald-400 hover:bg-emerald-500/25"
-                >
-                  Load Sample: Synthetic Spliced Clip
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleLoadAudioSample('organic')}
-                  className="min-h-[36px] whitespace-nowrap rounded-lg border border-slate-700 bg-[#131d31] px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
-                >
-                  Load Sample: Organic Interview Clip
-                </button>
-              </div>
-            </div>
-
-            {!audioPreviewUrl ? (
-              <div
-                onClick={() => audioInputRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragOverAudio(true);
-                }}
-                onDragLeave={() => setIsDragOverAudio(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setIsDragOverAudio(false);
-                  if (e.dataTransfer.files[0]) handleAudioSelect(e.dataTransfer.files[0]);
-                }}
-                className={`cursor-pointer rounded-xl border-2 border-dashed p-10 text-center transition-colors ${
-                  isDragOverAudio
-                    ? 'border-emerald-400 bg-emerald-950/30'
-                    : 'border-slate-700 bg-[#0b1120] hover:border-emerald-500/70'
-                }`}
-              >
-                <Upload className="mx-auto h-6 w-6 text-emerald-400" aria-hidden="true" />
-                <p className="mt-2 text-sm font-semibold text-slate-100">
-                  Drop a voice note or audio file here, or click to browse
-                </p>
-                <p className="mt-1 font-mono-tabular text-xs text-slate-400">
-                  WAV, MP3, OGG, M4A · Up to 30 MB · Decoded locally via Web Audio API
-                </p>
-                <input
-                  ref={audioInputRef}
-                  type="file"
-                  accept="audio/*,.wav,.mp3,.ogg,.m4a"
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) handleAudioSelect(e.target.files[0]);
-                  }}
-                />
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-700 bg-[#0b1120] p-4">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-slate-100">{audioFile?.name}</p>
-                  <p className="mt-0.5 font-mono-tabular text-xs text-slate-400">
-                    {audioFile && formatBytes(audioFile.size)}
-                  </p>
-                  <audio controls src={audioPreviewUrl} className="mt-2 h-9 w-full max-w-md" />
-                </div>
-                <button
-                  type="button"
-                  onClick={removeAudio}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/30 px-3 py-1.5 text-xs font-medium text-rose-300 hover:border-rose-400 hover:text-rose-200"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  Remove
-                </button>
-              </div>
-            )}
-
-            <div className="mt-4">
-              <label htmlFor="audioTranscript" className="mb-1.5 block text-xs font-semibold text-slate-200">
-                Optional spoken transcript (fuses linguistic ML with acoustic DSP)
-              </label>
-              <textarea
-                id="audioTranscript"
-                rows={2}
-                value={audioTranscript}
-                onChange={(e) => setAudioTranscript(e.target.value)}
-                placeholder="Optionally paste what is spoken in the audio clip to run combined acoustic + linguistic verification..."
-                className="w-full rounded-lg border border-slate-700 bg-[#0b1120] p-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-emerald-500"
-              />
-            </div>
-
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                disabled={isLoading || !audioFile}
-                onClick={runAnalysis}
-                className={`min-h-[44px] w-full whitespace-nowrap rounded-lg bg-gradient-to-r px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-950/50 transition-all disabled:opacity-50 sm:w-auto ${activeModeMeta.buttonClass}`}
-              >
-                {isLoading ? 'Analyzing Waveform...' : 'Run Audio & Voice Forensics'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* URL MODE */}
-        {mode === 'url' && (
-          <div>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-slate-100">
-                  Domain Pedigree, Typosquatting &amp; URL Forensics
-                </p>
-                <p className="text-xs text-slate-300">
-                  Audits root hostname impersonation, subdomain spoofing, TLD risk tier, and clickbait slug patterns.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUrlInput('http://reuters.com.breaking-alerts.xyz/secret-cure-exposed');
-                    setUrlExcerpt('');
-                  }}
-                  className="min-h-[34px] whitespace-nowrap rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1 text-xs font-semibold text-rose-200 transition-colors hover:border-rose-400 hover:bg-rose-500/25"
-                >
-                  Sample: Spoofed Lookalike URL
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUrlInput('https://www.reuters.com/world/europe/energy-audit-2026');
-                    setUrlExcerpt('');
-                  }}
-                  className="min-h-[34px] whitespace-nowrap rounded-lg border border-slate-700 bg-[#131d31] px-3 py-1 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
-                >
-                  Sample: Accredited Wire URL
-                </button>
-              </div>
-            </div>
-
-            <label htmlFor="urlInput" className="mb-1.5 block text-xs font-semibold text-slate-200">
-              Article or website URL
-            </label>
+          <div className="flex flex-wrap items-center gap-2">
             <input
-              id="urlInput"
-              type="url"
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="https://example.com/news-article"
-              className="min-h-[44px] w-full rounded-lg border border-slate-700 bg-[#0b1120] px-3.5 py-2 font-mono-tabular text-sm text-slate-100 placeholder:text-slate-500 focus:border-rose-500"
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,video/*,audio/*"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) attachFile(f);
+                e.target.value = '';
+              }}
+              className="hidden"
             />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="btn-tactile btn-ghost-glow inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:text-white"
+            >
+              <Upload className="h-3.5 w-3.5 text-sky-400" />
+              <span>Attach Image / Video / Audio</span>
+            </button>
+          </div>
+        </div>
 
-            <div className="mt-4">
-              <label htmlFor="urlExcerpt" className="mb-1.5 block text-xs font-semibold text-slate-200">
-                Optional headline or article excerpt (combines domain pedigree + full NLP ensemble)
-              </label>
-              <textarea
-                id="urlExcerpt"
-                rows={3}
-                value={urlExcerpt}
-                onChange={(e) => setUrlExcerpt(e.target.value)}
-                placeholder="Paste the headline or opening paragraph from the URL for joint linguistic + domain scoring..."
-                className="w-full rounded-lg border border-slate-700 bg-[#0b1120] p-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-rose-500"
-              />
+        {/* Attached Media File Card (when a screenshot / photo / video / audio is dropped or Ctrl+V pasted) */}
+        {selectedFile && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/35 bg-[#0b1120] p-3">
+            <div className="flex min-w-0 items-center gap-3">
+              {selectedFile.type.startsWith('image/') && filePreviewUrl ? (
+                <img
+                  src={filePreviewUrl}
+                  alt="Attached media preview"
+                  className="h-14 w-14 shrink-0 rounded-lg border border-slate-700 object-cover"
+                />
+              ) : (
+                <div className="grid h-12 w-12 shrink-0 place-items-center rounded-lg border border-slate-700 bg-slate-900 text-sky-400">
+                  <ModeIcon className="h-5 w-5" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-white">{selectedFile.name}</p>
+                <p className="font-mono-tabular text-[11px] text-slate-400">
+                  {(selectedFile.size / 1024).toFixed(1)} KB · {selectedFile.type || 'media file'}
+                </p>
+              </div>
             </div>
-
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                disabled={isLoading || !urlInput.trim()}
-                onClick={runAnalysis}
-                className={`min-h-[44px] w-full whitespace-nowrap rounded-lg bg-gradient-to-r px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-rose-950/50 transition-all disabled:opacity-50 sm:w-auto ${activeModeMeta.buttonClass}`}
-              >
-                {isLoading ? 'Auditing Domain...' : 'Inspect Domain & Verify URL'}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedFile(null)}
+              aria-label="Remove attached file"
+              className="btn-tactile inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:border-rose-400 hover:text-rose-300"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         )}
-      </div>
 
-      {/* VALIDATION ERROR */}
-      {error && (
-        <div
-          role="alert"
-          className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-950/40 p-4 text-sm text-rose-200"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+        {/* Unified Text / URL / Ctrl+V Screenshot Input */}
+        <textarea
+          value={inputText}
+          onChange={(e) => setInputText(e.target.value)}
+          onPaste={handlePaste}
+          rows={selectedFile ? 2 : 4}
+          placeholder={
+            selectedFile
+              ? 'Optional: paste the WhatsApp caption, spoken transcript, or claim accompanying this file...'
+              : t.universalPlaceholder
+          }
+          aria-label="Unified verification input box"
+          className="w-full resize-y rounded-xl border border-slate-700/90 bg-[#080d1a] px-4 py-3 text-sm leading-relaxed text-slate-100 placeholder:text-slate-500 transition-colors focus:border-sky-400"
+        />
 
-      {/* LOADING STATE */}
-      {isLoading && (
-        <div
-          aria-live="polite"
-          className="mt-6 rounded-xl border border-slate-800 bg-[#111827] p-6"
-        >
-          <p className="font-mono-tabular text-xs font-semibold text-sky-400">
-            Executing Multi-Signal Forensic Pipeline
-          </p>
-          <ol className="mt-3 space-y-2 pl-5 text-sm text-slate-300">
-            {LOADING_STEPS.map((step, i) => (
-              <li
-                key={i}
-                className={
-                  i < loadingStep
-                    ? 'text-emerald-400'
-                    : i === loadingStep
-                      ? 'font-semibold text-slate-50'
-                      : 'text-slate-500'
-                }
-              >
-                {step}
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
+        {/* Upload Consent & Server Features Bar (Becon 2.0 Privacy Requirement) */}
+        <div className="mt-3 flex flex-col gap-3 border-t border-slate-800/90 pt-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-1.5">
+            <label className="flex cursor-pointer items-start gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={uploadConsent}
+                onChange={(e) => setUploadConsent(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-600 accent-sky-500"
+              />
+              <span>{t.uploadConsentLabel}</span>
+            </label>
 
-      {/* FORENSIC RESULTS DOSSIER */}
-      {result && verdictStyle && !isLoading && (
-        <div
-          ref={resultsRef}
-          id="resultsContainer"
-          className="fade-in-panel mt-8 rounded-xl border border-slate-700/90 bg-[#111827] p-6 shadow-2xl shadow-black/30 sm:p-8"
-        >
-          {/* Dossier Top Metadata Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
-            <div className="font-mono-tabular text-xs text-slate-400">
-              <span className="text-sky-400">Forensic Dossier</span>
-              <span aria-hidden="true" className="mx-2">·</span>
-              <span>Media: {result.media_type.toUpperCase()}</span>
-              <span aria-hidden="true" className="mx-2">·</span>
-              <span>Evaluated in {result.processing_time_ms} ms</span>
+            <div className="flex flex-wrap items-center gap-4 pl-6 text-[11px] text-slate-400">
+              <label className="inline-flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={autoFetchArticle}
+                  disabled={!uploadConsent}
+                  onChange={(e) => setAutoFetchArticle(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-sky-500"
+                />
+                <span>Fetch full article text for URLs</span>
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={autoScreenshotOcr}
+                  disabled={!uploadConsent}
+                  onChange={(e) => setAutoScreenshotOcr(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-sky-500"
+                />
+                <span>Auto-read text in screenshots (OCR)</span>
+              </label>
+              <span className="inline-flex items-center gap-1 text-slate-500">
+                <ClipboardPaste className="h-3 w-3" />
+                <span>Ctrl+V pastes screenshots directly</span>
+              </span>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {(inputText || selectedFile || result) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setInputText('');
+                  setSelectedFile(null);
+                  setResult(null);
+                  setWebResult(null);
+                  setExtractedArticle(null);
+                  setErrorMsg(null);
+                  setPipelineSteps({ provenance: 'idle', detectors: 'idle', sources: 'idle' });
+                }}
+                className="btn-tactile btn-ghost-glow min-h-[44px] rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-300 hover:text-white"
+              >
+                Clear
+              </button>
+            )}
 
             <button
               type="button"
-              onClick={handleExportDossier}
-              className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-[#0d1526] px-3.5 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:border-sky-500 hover:text-sky-300"
+              disabled={isAnalyzing}
+              onClick={() => void runAnalysis()}
+              className="btn-tactile btn-primary-sheen inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-2.5 text-sm font-semibold text-white hover:from-blue-500 hover:to-indigo-500"
             >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              Export Report (.txt)
+              {isAnalyzing ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>{t.analyzingCta}</span>
+                </>
+              ) : (
+                <>
+                  <ScanSearch className="h-4 w-4" />
+                  <span>{t.analyzeCta}</span>
+                </>
+              )}
             </button>
           </div>
+        </div>
 
-          {/* Primary Verdict Header + Probability Breakdown */}
-          <div className="mt-6 grid grid-cols-1 items-center gap-8 border-b border-slate-800 pb-8 lg:grid-cols-12">
-            <div className="flex flex-col items-start lg:col-span-5">
-              <div className={`verdict-seal ${verdictStyle.textClass} ${verdictStyle.borderClass} ${verdictStyle.bgClass}`}>
-                <span className="font-editorial text-2xl font-bold tracking-wider">
-                  {result.label}
-                </span>
-                <span className="font-mono-tabular mt-0.5 text-[11px] font-semibold">
-                  {verdictStyle.title}
-                </span>
-              </div>
-              <p className="mt-4 text-sm leading-relaxed text-slate-300">{result.explanation}</p>
-            </div>
-
-            <div className="space-y-4 lg:col-span-7">
-              <div>
-                <div className="flex justify-between font-mono-tabular text-xs text-slate-300">
-                  <span>Ensemble Confidence</span>
-                  <strong className="text-slate-50">{result.confidence}%</strong>
-                </div>
-                <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-                  <div
-                    className={`h-full transition-all duration-300 ${verdictStyle.barClass}`}
-                    style={{ width: `${result.confidence}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 pt-1">
-                <div>
-                  <div className="flex justify-between font-mono-tabular text-xs text-slate-300">
-                    <span>Manipulation Risk</span>
-                    <strong className="text-rose-400">{result.probability_fake}%</strong>
-                  </div>
-                  <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                    <div
-                      className="h-full bg-rose-500"
-                      style={{ width: `${result.probability_fake}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex justify-between font-mono-tabular text-xs text-slate-300">
-                    <span>Authenticity Alignment</span>
-                    <strong className="text-emerald-400">{result.probability_real}%</strong>
-                  </div>
-                  <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                    <div
-                      className="h-full bg-emerald-400"
-                      style={{ width: `${result.probability_real}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Sub-Model Ensemble Table */}
-              {result.sub_models && result.sub_models.length > 0 && (
-                <div className="pt-2">
-                  <p className="font-mono-tabular text-xs text-slate-400">
-                    Sub-Model Ensemble Breakdown
-                  </p>
-                  <div className="mt-2 divide-y divide-slate-800 border-t border-b border-slate-800">
-                    {result.sub_models.map((sub, idx) => (
-                      <div
-                        key={idx}
-                        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                      >
-                        <div>
-                          <span className="font-semibold text-slate-100">{sub.name}</span>
-                          <span className="ml-2 font-mono-tabular text-slate-400">
-                            ({Math.round(sub.weight * 100)}% wt)
-                          </span>
-                          <span className="block text-slate-300">{sub.summary}</span>
-                        </div>
-                        <span
-                          className={`font-mono-tabular font-semibold ${
-                            sub.fake_probability >= 58
-                              ? 'text-rose-400'
-                              : sub.fake_probability <= 38
-                                ? 'text-emerald-400'
-                                : 'text-amber-300'
-                          }`}
-                        >
-                          {sub.fake_probability}% risk
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* TEXT / URL-WITH-TEXT DIAGNOSTICS */}
-          {result.multi_signal && (
-            <div className="mt-7">
-              <h3 className="font-editorial text-xl font-bold text-slate-50">
-                Multi-Signal Linguistic &amp; Stylometric Scorecard
-              </h3>
-              <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
-                <div className="rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                  <p className="font-mono-tabular text-xs text-slate-400">Sensationalism Index</p>
-                  <p
-                    className={`font-mono-tabular mt-1 text-2xl font-bold ${
-                      result.multi_signal.lexicalSensationalism > 50 ? 'text-rose-400' : 'text-slate-50'
-                    }`}
-                  >
-                    {result.multi_signal.lexicalSensationalism}/100
-                  </p>
-                  <p className="mt-1 text-xs text-slate-300">
-                    {result.multi_signal.lexicalSensationalism > 50
-                      ? 'High emotional trigger density'
-                      : 'Measured, restrained framing'}
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                  <p className="font-mono-tabular text-xs text-slate-400">Source Attribution</p>
-                  <p
-                    className={`font-mono-tabular mt-1 text-2xl font-bold ${
-                      result.multi_signal.sourceAttribution >= 60 ? 'text-emerald-400' : 'text-slate-50'
-                    }`}
-                  >
-                    {result.multi_signal.sourceAttribution}/100
-                  </p>
-                  <p className="mt-1 text-xs text-slate-300">
-                    {result.multi_signal.sourceAttribution >= 60
-                      ? 'Verifiable institutional sourcing'
-                      : 'Weak or anonymous appeals'}
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                  <p className="font-mono-tabular text-xs text-slate-400">Syntactic Sobriety</p>
-                  <p className="font-mono-tabular mt-1 text-2xl font-bold text-sky-400">
-                    {result.multi_signal.syntacticSobriety}/100
-                  </p>
-                  <p className="mt-1 text-xs text-slate-300">
-                    Punctuation &amp; capitalization control
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                  <p className="font-mono-tabular text-xs text-slate-400">Wire Alignment</p>
-                  <p className="font-mono-tabular mt-1 text-2xl font-bold text-violet-300">
-                    {result.multi_signal.facticityConsistency}/100
-                  </p>
-                  <p className="mt-1 text-xs text-slate-300">
-                    Correlation with accredited news style
-                  </p>
-                </div>
-              </div>
-
-              {/* Stylometric Profile Strip */}
-              {result.stylometrics && (
-                <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-b border-slate-800 py-3 font-mono-tabular text-xs text-slate-300">
-                  <span>
-                    Lexical Entropy: <strong className="text-slate-50">{result.stylometrics.lexical_entropy} bits</strong>
-                  </span>
-                  <span>
-                    Type-Token Ratio: <strong className="text-slate-50">{result.stylometrics.type_token_ratio}</strong>
-                  </span>
-                  <span>
-                    Reading Grade: <strong className="text-slate-50">{result.stylometrics.readability_grade}</strong>
-                  </span>
-                  <span>
-                    Hedging Terms: <strong className="text-emerald-400">{result.stylometrics.hedging_count}</strong>
-                  </span>
-                  <span>
-                    Absolutist Terms: <strong className="text-rose-400">{result.stylometrics.absolutist_count}</strong>
-                  </span>
-                  <span>
-                    Concrete Figures: <strong className="text-sky-400">{result.stylometrics.numeric_specificity}</strong>
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* INLINE ANNOTATED EVIDENCE */}
-          {analyzedSourceText && result.annotated_spans && result.annotated_spans.length > 0 && (
-            <div className="mt-7">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="font-editorial text-xl font-bold text-slate-50">
-                  Annotated Linguistic Evidence
-                </h3>
-                <span className="font-mono-tabular text-xs text-slate-400">
-                  Click any highlighted phrase to inspect its classification
-                </span>
-              </div>
-
-              <div className="mt-3 rounded-xl border border-slate-800 bg-[#0b1120] p-5 text-base leading-8 text-slate-100">
-                {renderInlineAnnotatedText(analyzedSourceText, result.annotated_spans)}
-              </div>
-
-              {selectedAnnotation && (
-                <div className="mt-3 rounded-xl border border-slate-700 bg-[#131d31] p-4 text-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <strong className="text-slate-50">"{selectedAnnotation.text}"</strong>
-                    <span className="font-mono-tabular text-xs font-semibold text-rose-400">
-                      {selectedAnnotation.label}
-                    </span>
-                  </div>
-                  <p className="mt-1 mb-0 text-xs text-slate-300">{selectedAnnotation.description}</p>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* PROPAGANDA TECHNIQUE TAXONOMY */}
-          {result.propaganda_techniques && result.propaganda_techniques.length > 0 && (
-            <div className="mt-7">
-              <h3 className="font-editorial text-xl font-bold text-slate-50">
-                Rhetorical &amp; Propaganda Taxonomy (SemEval Framework)
-              </h3>
-              <div className="mt-3 divide-y divide-slate-800 border-t border-b border-slate-800">
-                {result.propaganda_techniques.map((tech, idx) => (
-                  <div key={idx} className="py-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-slate-100">{tech.technique}</span>
-                      <span
-                        className={`font-mono-tabular text-xs font-semibold ${
-                          tech.severity === 'credible'
-                            ? 'text-emerald-400'
-                            : tech.severity === 'high'
-                              ? 'text-rose-400'
-                              : 'text-amber-300'
-                        }`}
-                      >
-                        {tech.severity === 'credible' ? 'Credibility Marker' : `${tech.severity.toUpperCase()} Risk`}
-                      </span>
-                    </div>
-                    <p className="mt-1 mb-1 text-xs text-slate-300">{tech.explanation}</p>
-                    <p className="m-0 font-mono-tabular text-xs text-slate-400">
-                      Matched: {tech.matches.map((m) => `"${m}"`).join(' · ')}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* TOP WEIGHTED UNIGRAM & BIGRAM FEATURES */}
-          {result.top_features.length > 0 && (
-            <div className="mt-7">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-editorial text-xl font-bold text-slate-50">
-                  Weighted TF-IDF Feature Contributions
-                </h3>
-                <span className="font-mono-tabular text-xs text-slate-400">
-                  <span className="font-semibold text-rose-400">Rose</span> pushes toward Fake ·{' '}
-                  <span className="font-semibold text-emerald-400">Emerald</span> pushes toward Real
-                </span>
-              </div>
-
-              <div className="mt-3 space-y-2 rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                {result.top_features.map((feat, idx) => {
-                  const maxAbs = Math.max(...result.top_features.map((f) => Math.abs(f.contribution)), 0.01);
-                  const pct = Math.max(5, (Math.abs(feat.contribution) / maxAbs) * 100);
-                  const isFakeTerm = feat.contribution >= 0;
-                  return (
-                    <div
-                      key={idx}
-                      className="grid grid-cols-[135px_1fr_56px] items-center gap-3 font-mono-tabular text-xs"
-                    >
-                      <span className="truncate text-slate-200" title={feat.term}>
-                        {feat.term}
-                        {feat.type === 'bigram' && (
-                          <span className="ml-1 text-[10px] text-slate-400">[2g]</span>
-                        )}
-                      </span>
-                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-                        <div
-                          className={`h-full ${isFakeTerm ? 'bg-rose-500' : 'bg-emerald-400'}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      <span
-                        className={`text-right font-semibold ${
-                          isFakeTerm ? 'text-rose-400' : 'text-emerald-400'
-                        }`}
-                      >
-                        {isFakeTerm ? '+' : ''}
-                        {feat.contribution.toFixed(2)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* IMAGE FORENSICS VISUALS */}
-          {result.media_type === 'image' && result.heatmap_base64 && result.image_metrics && (
-            <div className="mt-7 space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h3 className="font-editorial text-xl font-bold text-slate-50">
-                  Error Level Analysis (ELA) &amp; 5-Signal Computer Vision Audit
-                </h3>
-                <div className="flex gap-1 rounded-lg border border-slate-800 bg-[#0d1526] p-1">
-                  <button
-                    type="button"
-                    onClick={() => setImageDisplayMode('side')}
-                    className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                      imageDisplayMode === 'side'
-                        ? 'bg-violet-500/20 text-violet-200'
-                        : 'text-slate-400 hover:text-slate-100'
-                    }`}
-                  >
-                    Side-by-Side
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImageDisplayMode('overlay')}
-                    className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                      imageDisplayMode === 'overlay'
-                        ? 'bg-violet-500/20 text-violet-200'
-                        : 'text-slate-400 hover:text-slate-100'
-                    }`}
-                  >
-                    Overlay Blend
-                  </button>
-                </div>
-              </div>
-
-              {imageDisplayMode === 'side' ? (
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <figure className="m-0">
-                    <img
-                      src={imagePreviewUrl || ''}
-                      alt="Original submitted photograph"
-                      className="w-full rounded-xl border border-slate-700"
-                    />
-                    <figcaption className="mt-1.5 font-mono-tabular text-xs text-slate-400">
-                      Original Upload ({result.image_metadata?.width}×{result.image_metadata?.height} · {result.image_metadata?.format})
-                    </figcaption>
-                  </figure>
-                  <figure className="m-0">
-                    <img
-                      src={result.heatmap_base64}
-                      alt="Error Level Analysis thermal compression map"
-                      className="w-full rounded-xl border border-slate-700"
-                    />
-                    <figcaption className="mt-1.5 font-mono-tabular text-xs text-slate-400">
-                      ELA Map (Q=88) — Brighter crimson/amber indicates elevated recompression deltas · Hotspot: {result.image_metrics.hotspot_quadrant}
-                    </figcaption>
-                  </figure>
-                </div>
-              ) : (
-                <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-4">
-                  <div className="relative mx-auto max-w-2xl overflow-hidden rounded-lg border border-slate-700">
-                    <img src={imagePreviewUrl || ''} alt="Original image" className="block w-full" />
-                    <img
-                      src={result.heatmap_base64}
-                      alt="ELA overlay"
-                      className="pointer-events-none absolute inset-0 h-full w-full object-cover mix-blend-screen"
-                      style={{ opacity: heatmapOpacity }}
-                    />
-                  </div>
-                  <div className="mx-auto mt-4 flex max-w-md items-center gap-3 font-mono-tabular text-xs text-slate-300">
-                    <span>Original</span>
-                    <input
-                      aria-label="ELA heatmap blend opacity"
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={heatmapOpacity}
-                      onChange={(e) => setHeatmapOpacity(parseFloat(e.target.value))}
-                      className="flex-1 accent-violet-500"
-                    />
-                    <span className="text-violet-300">ELA {Math.round(heatmapOpacity * 100)}%</span>
-                  </div>
-                </div>
-              )}
-
-              {/* Binary EXIF / Provenance & Findings */}
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {result.image_exif && (
-                  <div className="rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                    <p className="font-mono-tabular text-xs font-semibold text-violet-300">
-                      Binary Header &amp; Provenance Inspection
-                    </p>
-                    <dl className="mt-3 space-y-1.5 font-mono-tabular text-xs">
-                      <div className="flex justify-between">
-                        <dt className="text-slate-400">EXIF Present</dt>
-                        <dd className="m-0 font-semibold text-slate-100">
-                          {result.image_exif.has_exif ? 'Yes' : 'Stripped / Absent'}
-                        </dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-slate-400">Camera Hardware</dt>
-                        <dd className="m-0 font-semibold text-slate-100">
-                          {result.image_exif.camera_marker || 'Not detected'}
-                        </dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-slate-400">Software / AI Marker</dt>
-                        <dd
-                          className={`m-0 font-semibold ${
-                            result.image_exif.software_marker ? 'text-rose-400' : 'text-emerald-400'
-                          }`}
-                        >
-                          {result.image_exif.software_marker || 'None found'}
-                        </dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-slate-400">C2PA Credentials</dt>
-                        <dd className="m-0 font-semibold text-slate-100">
-                          {result.image_exif.has_c2pa_signature ? 'Manifest Detected' : 'None'}
-                        </dd>
-                      </div>
-                    </dl>
-                    <p className="mt-3 mb-0 border-t border-slate-800 pt-2 text-xs text-slate-300">
-                      {result.image_exif.notes}
-                    </p>
-                  </div>
-                )}
-
-                <div className="rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                  <p className="font-mono-tabular text-xs font-semibold text-sky-400">
-                    Forensic Findings ({result.forensic_findings?.length || 0})
-                  </p>
-                  <ul className="mt-3 space-y-2 pl-4 text-xs leading-relaxed text-slate-300">
-                    {(result.forensic_findings || []).map((f, i) => (
-                      <li key={i}>{f}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* VIDEO KEYFRAME TIMELINE */}
-          {result.media_type === 'video' && result.frame_analysis && (
-            <div className="mt-7">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="font-editorial text-xl font-bold text-slate-50">
-                  Keyframe Temporal Inspection ({result.frame_analysis.total_frames_analyzed} frames, {result.frame_analysis.flagged_frames} flagged)
-                </h3>
-                <span className="font-mono-tabular text-xs text-slate-400">
-                  Click any frame to inspect ELA, histogram delta, and sharpness
-                </span>
-              </div>
-
-              <div className="mt-4 flex gap-3 overflow-x-auto pb-2">
-                {result.frame_analysis.frames.map((frame, i) => {
-                  const flagged = frame.score >= 0.58;
-                  return (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => setSelectedVideoFrame(i)}
-                      className={`w-32 shrink-0 rounded-lg border p-1.5 text-left transition-colors ${
-                        selectedVideoFrame === i
-                          ? 'border-amber-400 bg-amber-950/35'
-                          : flagged
-                            ? 'border-rose-500/50 bg-rose-950/30'
-                            : 'border-slate-700 bg-[#0d1526]'
-                      }`}
-                    >
-                      <img
-                        src={frame.thumbnail_base64}
-                        alt={`Keyframe at ${frame.timestamp}`}
-                        className="h-18 w-full rounded-xs object-cover"
-                      />
-                      <p className="mt-1.5 mb-0 font-mono-tabular text-[11px] text-slate-200">
-                        {frame.timestamp} ·{' '}
-                        <strong className={flagged ? 'text-rose-400' : 'text-emerald-400'}>
-                          {Math.round(frame.score * 100)}%
-                        </strong>
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {selectedVideoFrame !== null && result.frame_analysis.frames[selectedVideoFrame] && (
-                <div className="mt-3 flex flex-wrap items-center gap-4 rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                  <img
-                    src={result.frame_analysis.frames[selectedVideoFrame].thumbnail_base64}
-                    alt="Selected video keyframe"
-                    className="w-36 rounded-lg border border-slate-700"
-                  />
-                  <div className="space-y-1 font-mono-tabular text-xs text-slate-300">
-                    <p className="m-0 text-sm font-semibold text-amber-300">
-                      Keyframe at {result.frame_analysis.frames[selectedVideoFrame].timestamp}
-                    </p>
-                    <p className="m-0">
-                      Per-Frame ELA: <strong className="text-slate-100">{result.frame_analysis.frames[selectedVideoFrame].ela_score}%</strong> ·
-                      Inter-Frame Histogram Delta: <strong className="text-slate-100">{result.frame_analysis.frames[selectedVideoFrame].temporal_delta}%</strong> ·
-                      Sharpness Index: <strong className="text-slate-100">{result.frame_analysis.frames[selectedVideoFrame].sharpness_index}</strong>
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* AUDIO WAVEFORM & DSP DIAGNOSTICS */}
-          {result.media_type === 'audio' && result.audio_forensics && (
-            <div className="mt-7 space-y-5">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="font-editorial text-xl font-bold text-slate-50">
-                  Acoustic Waveform &amp; Voice-Clone DSP Analysis
-                </h3>
-                <span className="font-mono-tabular text-xs text-slate-400">
-                  {result.audio_forensics.duration_seconds}s · {result.audio_forensics.sample_rate.toLocaleString()} Hz · {result.audio_forensics.channels}ch
-                </span>
-              </div>
-
-              {/* Real RMS Peak Waveform Visualization */}
-              <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-5">
-                <div className="flex h-28 items-end gap-[3px]" aria-label="Audio RMS energy waveform">
-                  {result.audio_forensics.waveform_peaks.map((peak, idx) => {
-                    const isDeadSilence = peak <= 0.02;
-                    return (
-                      <div
-                        key={idx}
-                        className={`flex-1 rounded-t-xs ${
-                          isDeadSilence ? 'bg-rose-500/60' : 'bg-gradient-to-t from-emerald-500 to-cyan-400'
-                        }`}
-                        style={{ height: `${Math.max(4, Math.round(peak * 100))}%` }}
-                        title={`Segment ${idx + 1}: ${Math.round(peak * 100)}% amplitude`}
-                      />
-                    );
-                  })}
-                </div>
-                <p className="mt-2 mb-0 font-mono-tabular text-[11px] text-slate-400">
-                  RMS Energy Envelope (64 windows) — Rose floor bars highlight unnatural dead-zero digital silence windows.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <div className="rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                  <p className="font-mono-tabular text-xs text-slate-400">Silence Floor Uniformity</p>
-                  <p className="font-mono-tabular mt-1 text-xl font-bold text-emerald-400">
-                    {result.audio_forensics.silence_floor_uniformity}%
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                  <p className="font-mono-tabular text-xs text-slate-400">Splice Discontinuity</p>
-                  <p className="font-mono-tabular mt-1 text-xl font-bold text-amber-300">
-                    {result.audio_forensics.splice_discontinuity_score}%
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                  <p className="font-mono-tabular text-xs text-slate-400">Spectral ZCR Smoothness</p>
-                  <p className="font-mono-tabular mt-1 text-xl font-bold text-sky-400">
-                    {result.audio_forensics.spectral_flatness_score}%
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                  <p className="font-mono-tabular text-xs text-slate-400">Amplitude Clipping</p>
-                  <p className="font-mono-tabular mt-1 text-xl font-bold text-slate-100">
-                    {result.audio_forensics.clipping_ratio_pct}%
-                  </p>
-                </div>
-              </div>
-
-              {result.audio_forensics.anomaly_segments.length > 0 && (
-                <div className="rounded-xl border border-rose-500/30 bg-rose-950/25 p-4">
-                  <p className="font-mono-tabular text-xs font-semibold text-rose-400">
-                    Flagged Acoustic Transitions
-                  </p>
-                  <ul className="mt-2 space-y-1.5 pl-4 text-xs text-slate-300">
-                    {result.audio_forensics.anomaly_segments.map((seg, i) => (
-                      <li key={i}>
-                        <strong className="font-mono-tabular text-slate-100">{seg.timestamp}</strong> — {seg.reason}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* URL STRUCTURAL FORENSICS */}
-          {result.url_forensics && (
-            <div className="mt-7 grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                <p className="font-mono-tabular text-xs font-semibold text-sky-400">
-                  Domain Pedigree Audit
-                </p>
-                <dl className="mt-3 space-y-1.5 font-mono-tabular text-xs">
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-slate-400">Resolved Host</dt>
-                    <dd className="m-0 font-semibold text-slate-100">{result.url_forensics.hostname}</dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-slate-400">Classification</dt>
-                    <dd className="m-0 font-semibold text-slate-100">{result.url_forensics.domain_category}</dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-slate-400">Transport / TLD Risk</dt>
-                    <dd className="m-0 font-semibold text-slate-100">
-                      {result.url_forensics.protocol} · {result.url_forensics.tld_risk.toUpperCase()}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-slate-400">Impersonation Target</dt>
-                    <dd className={`m-0 font-semibold ${result.url_forensics.typosquat_target ? 'text-rose-400' : 'text-emerald-400'}`}>
-                      {result.url_forensics.typosquat_target || 'None detected'}
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-
-              <div className="rounded-xl border border-slate-800 bg-[#0d1526] p-4">
-                <p className="font-mono-tabular text-xs font-semibold text-slate-200">
-                  Structural Risk &amp; Credibility Signals
-                </p>
-                {result.url_forensics.risk_factors.length > 0 && (
-                  <ul className="mt-2 space-y-1 pl-4 text-xs text-rose-300">
-                    {result.url_forensics.risk_factors.map((rf, i) => (
-                      <li key={i}>{rf}</li>
-                    ))}
-                  </ul>
-                )}
-                {result.url_forensics.credibility_factors.length > 0 && (
-                  <ul className="mt-2 space-y-1 pl-4 text-xs text-emerald-300">
-                    {result.url_forensics.credibility_factors.map((cf, i) => (
-                      <li key={i}>{cf}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* CONTEXTUAL DEEP STUDY & VERIFICATION RESOURCES PLAYBOOK */}
-          <DeepStudyPanel
-            report={result.deep_study}
-            mediaType={result.media_type}
-            claimText={analyzedSourceText}
-            submittedUrl={mode === 'url' ? urlInput : mode === 'video' && videoMode === 'url' ? videoUrl : undefined}
-            imageBase64={mode === 'image' ? imageBase64Payload?.data : undefined}
-            imageMimeType={mode === 'image' ? imageBase64Payload?.mimeType : undefined}
-            onOpenFullStudyHub={onOpenStudyGuide}
-          />
-
-          {/* ANALYST ACCURACY FEEDBACK */}
-          <div className="mt-8 border-t border-slate-800 pt-6">
-            <p className="font-mono-tabular text-xs text-slate-400">Analyst Calibration Feedback</p>
-            {!feedbackSubmitted ? (
-              <div className="mt-3 space-y-3">
-                <p className="m-0 text-sm text-slate-200">
-                  Did this forensic assessment match your independent verification?
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setFeedbackChoice(true)}
-                    aria-pressed={feedbackChoice === true}
-                    className={`min-h-[38px] rounded-lg border px-4 py-1.5 text-xs font-semibold transition-colors ${
-                      feedbackChoice === true
-                        ? 'border-emerald-500 bg-emerald-600 text-white'
-                        : 'border-slate-700 bg-[#0d1526] text-slate-200 hover:border-slate-500'
-                    }`}
-                  >
-                    Accurate Verdict
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFeedbackChoice(false)}
-                    aria-pressed={feedbackChoice === false}
-                    className={`min-h-[38px] rounded-lg border px-4 py-1.5 text-xs font-semibold transition-colors ${
-                      feedbackChoice === false
-                        ? 'border-rose-500 bg-rose-600 text-white'
-                        : 'border-slate-700 bg-[#0d1526] text-slate-200 hover:border-slate-500'
-                    }`}
-                  >
-                    Needs Revision
-                  </button>
-                </div>
-
-                {feedbackChoice !== null && (
-                  <div className="space-y-2">
-                    <textarea
-                      rows={2}
-                      value={feedbackNotes}
-                      onChange={(e) => setFeedbackNotes(e.target.value)}
-                      placeholder="Optional note on primary source or missing context..."
-                      className="w-full rounded-lg border border-slate-700 bg-[#0b1120] p-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleFeedbackSubmit}
-                      className="min-h-[38px] rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:from-blue-500 hover:to-indigo-500"
-                    >
-                      Record Feedback
-                    </button>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-emerald-400">
-                <Check className="h-4 w-4" aria-hidden="true" />
-                Feedback saved to local calibration log.
-              </p>
-            )}
+        {/* 1-Click Realistic Becon AI 2.0 Test Samples */}
+        <div className="mt-4 border-t border-slate-800/80 pt-3.5">
+          <p className="font-mono-tabular mb-2 text-[11px] font-medium text-slate-400">
+            Try instant test scenarios (Scam Shield · C2PA Provenance · Payment Screenshot · Audio DSP):
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => loadTextSample(SAMPLE_TEXT_PRESETS[0].text)}
+              className="btn-tactile btn-ghost-glow rounded-lg border border-rose-500/35 bg-rose-950/20 px-3 py-1.5 text-xs font-medium text-rose-200"
+            >
+              Digital Arrest Scam (Hinglish)
+            </button>
+            <button
+              type="button"
+              onClick={() => loadTextSample(SAMPLE_TEXT_PRESETS[2].text)}
+              className="btn-tactile btn-ghost-glow rounded-lg border border-amber-500/35 bg-amber-950/20 px-3 py-1.5 text-xs font-medium text-amber-200"
+            >
+              Marathi KYC Phishing
+            </button>
+            <button
+              type="button"
+              onClick={() => loadTextSample(SAMPLE_TEXT_PRESETS[1].text)}
+              className="btn-tactile btn-ghost-glow rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs font-medium text-slate-200"
+            >
+              Calm Unverified Claim
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadSampleImage('upi')}
+              className="btn-tactile btn-ghost-glow rounded-lg border border-amber-500/35 bg-amber-950/20 px-3 py-1.5 text-xs font-medium text-amber-200"
+            >
+              UPI Payment Screenshot
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadSampleImage('c2pa_ai')}
+              className="btn-tactile btn-ghost-glow rounded-lg border border-violet-500/35 bg-violet-950/25 px-3 py-1.5 text-xs font-medium text-violet-200"
+            >
+              C2PA OpenAI gpt-image
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadSampleImage('leica')}
+              className="btn-tactile btn-ghost-glow rounded-lg border border-emerald-500/35 bg-emerald-950/25 px-3 py-1.5 text-xs font-medium text-emerald-200"
+            >
+              Signed Leica Capture
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadSampleImage('spliced')}
+              className="btn-tactile btn-ghost-glow rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs font-medium text-slate-200"
+            >
+              Spliced Composite Photo
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadSampleAudio('synthetic')}
+              className="btn-tactile btn-ghost-glow rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs font-medium text-slate-200"
+            >
+              Synthetic Voice Note
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                loadTextSample('https://reuters.com.breaking-alerts-now.xyz/secret-bank-freeze')
+              }
+              className="btn-tactile btn-ghost-glow rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs font-medium text-slate-200"
+            >
+              Spoofed Domain URL
+            </button>
           </div>
         </div>
+
+        {/* Live 3-Step Pipeline Progress: Provenance -> Detectors -> Sources */}
+        {(isAnalyzing || result) && (
+          <div
+            aria-label="Live verification pipeline progress"
+            className="mt-4 grid grid-cols-1 gap-2.5 border-t border-slate-800/80 pt-3.5 sm:grid-cols-3"
+          >
+            {[
+              { key: 'provenance', label: t.stepProvenance, icon: ShieldCheck },
+              { key: 'detectors', label: t.stepDetectors, icon: Sparkles },
+              { key: 'sources', label: t.stepSources, icon: Globe },
+            ].map((step) => {
+              const st = pipelineSteps[step.key as keyof typeof pipelineSteps];
+              const StepIcon = step.icon;
+              return (
+                <div
+                  key={step.key}
+                  className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 font-mono-tabular text-xs ${
+                    st === 'done'
+                      ? 'border-emerald-500/40 bg-emerald-950/20 text-emerald-200'
+                      : st === 'active'
+                        ? 'border-sky-400/60 bg-sky-950/30 text-sky-200'
+                        : 'border-slate-800 bg-[#0b1120] text-slate-400'
+                  }`}
+                >
+                  {st === 'active' ? (
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-400" />
+                  ) : st === 'done' ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  ) : (
+                    <StepIcon className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                  )}
+                  <span className="truncate">{step.label}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Extracted Article Preview (when server fetched a real URL article) */}
+        {extractedArticle && (
+          <div className="mt-3 rounded-lg border border-sky-500/30 bg-sky-950/20 p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[11px] text-sky-300">
+              <span>Server-Extracted Article ({extractedArticle.hostname})</span>
+              <span>{extractedArticle.word_count} words extracted</span>
+            </div>
+            {extractedArticle.title && (
+              <p className="mt-1 font-semibold text-white">{extractedArticle.title}</p>
+            )}
+            <p className="mt-1 line-clamp-2 text-slate-300">{extractedArticle.excerpt}</p>
+          </div>
+        )}
+
+        {errorMsg && (
+          <p role="alert" className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-200">
+            {errorMsg}
+          </p>
+        )}
+      </div>
+
+      {/* RESULT CARD FIRST */}
+      {result && (
+        <ResultCard
+          result={result}
+          lang={lang}
+          originalText={inputText}
+          imagePreviewUrl={filePreviewUrl}
+          webResult={webResult}
+          webLoading={webLoading}
+          webError={webError}
+          uploadConsent={uploadConsent}
+          onRequestWebCheck={() => void handleRunLiveEvidenceCheck()}
+          onCreateShareCard={() => void handleCreateShareCard()}
+          sharingCard={sharingCard}
+          onOpenStudyGuide={onOpenStudyGuide}
+          onSubmitReview={handleSubmitReview}
+        />
       )}
-    </div>
+
+      {/* SHAREABLE REPORT CARD MODAL */}
+      <ShareReportModal
+        card={shareModalCard}
+        lang={lang}
+        onClose={() => setShareModalCard(null)}
+      />
+    </section>
   );
 };

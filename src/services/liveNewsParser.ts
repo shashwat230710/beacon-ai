@@ -9,6 +9,21 @@ export interface RssFeedDescriptor {
 
 export const LIVE_NEWS_FEEDS: RssFeedDescriptor[] = [
   {
+    name: 'FactCheck.org',
+    url: 'https://www.factcheck.org/feed/',
+    category: 'Fact-Check Desk',
+  },
+  {
+    name: 'PolitiFact',
+    url: 'https://www.politifact.com/rss/factchecks/',
+    category: 'Fact-Check Desk',
+  },
+  {
+    name: 'Snopes',
+    url: 'https://www.snopes.com/feed/',
+    category: 'Fact-Check Desk',
+  },
+  {
     name: 'BBC World',
     url: 'https://feeds.bbci.co.uk/news/world/rss.xml',
     category: 'Global Wire',
@@ -22,11 +37,6 @@ export const LIVE_NEWS_FEEDS: RssFeedDescriptor[] = [
     name: 'The Guardian',
     url: 'https://www.theguardian.com/world/rss',
     category: 'World Desk',
-  },
-  {
-    name: 'FactCheck.org',
-    url: 'https://www.factcheck.org/feed/',
-    category: 'Fact-Check Desk',
   },
   {
     name: 'Global Headlines',
@@ -212,7 +222,14 @@ export function buildLiveNewsDigest(entries: RawFeedEntry[], maxTotal: number = 
       riskPct = Math.round(Math.max(12, riskPct - 21) * 10) / 10;
     }
 
-    const preScanLabel = riskPct >= 62 ? 'Fake' : riskPct <= 38 ? 'Real' : 'Misleading';
+    const preScanLabel =
+      entry.source_category === 'Fact-Check Desk'
+        ? 'Claim contradicted'
+        : riskPct >= 62
+          ? 'Claim contradicted'
+          : isAccreditedPublisher && riskPct <= 38
+            ? 'Claim supported'
+            : 'Not enough evidence';
 
     return {
       id: `live_${idx}_${Buffer.from(entry.link).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)}`,

@@ -1,9 +1,13 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Header, AppTab } from './components/Header';
 import { LiveWireRibbon } from './components/LiveNewsBackdrop';
 import { Hero } from './components/Hero';
 import { ForensicShowcase } from './components/ForensicShowcase';
-import { ScrollProgressBar, RevealOnScroll } from './components/InteractiveEffects';
+import {
+  ScrollProgressBar,
+  RevealOnScroll,
+  ScrollToTopButton,
+} from './components/InteractiveEffects';
 import { AnalyzeTab } from './components/AnalyzeTab';
 import { StudyHubTab } from './components/StudyHubTab';
 import { CompareTab } from './components/CompareTab';
@@ -11,21 +15,42 @@ import { BrowseViralTab } from './components/BrowseViralTab';
 import { BenchmarkTab } from './components/BenchmarkTab';
 import { Footer } from './components/Footer';
 import { PrivacyModal } from './components/PrivacyModal';
+import { ShareReportModal } from './components/ShareReportModal';
 import { INITIAL_FEED_ITEMS, MODEL_METADATA } from './data/seedData';
-import { ViralFeedItem, ClaimType, LiveNewsItem } from './types';
+import {
+  ClaimType,
+  LiveNewsItem,
+  ShareableReportCard,
+  UiLanguage,
+  VerdictLabel,
+  ViralFeedItem,
+} from './types';
 import { useLiveNews } from './hooks/useLiveNews';
+import { fetchShareableReport } from './services/webVerify';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AppTab>('analyze');
+  const [lang, setLang] = useState<UiLanguage>('en');
   const [feedItems, setFeedItems] = useState<ViralFeedItem[]>(INITIAL_FEED_ITEMS);
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
   const [injectedClaim, setInjectedClaim] = useState<string>('');
   const [autoAnalyzeNonce, setAutoAnalyzeNonce] = useState<number>(0);
   const [preferredAnalyzeMode, setPreferredAnalyzeMode] = useState<ClaimType>('text');
   const [preferredStudyMedia, setPreferredStudyMedia] = useState<ClaimType>('text');
+  const [openedSharedCard, setOpenedSharedCard] = useState<ShareableReportCard | null>(null);
 
   const liveNews = useLiveNews();
   const mainRef = useRef<HTMLElement>(null);
+
+  // Support opening a shared report short link like /?report=<slug>
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const slug = params.get('report');
+    if (!slug) return;
+    fetchShareableReport(slug)
+      .then((card) => setOpenedSharedCard(card))
+      .catch(() => undefined);
+  }, []);
 
   const scrollToWorkspace = () => {
     window.setTimeout(() => {
@@ -76,7 +101,6 @@ export const App: React.FC = () => {
       prev.map((item) => ({
         ...item,
         last_updated: new Date().toISOString(),
-        total_shares: item.total_shares + Math.floor(Math.random() * 45),
       }))
     );
   };
@@ -84,7 +108,7 @@ export const App: React.FC = () => {
   const handleRecordFeedback = (feedback: {
     correct: boolean;
     input_mode: ClaimType;
-    predicted_label: string;
+    predicted_label: VerdictLabel;
     notes: string;
   }) => {
     try {
@@ -106,6 +130,8 @@ export const App: React.FC = () => {
 
       <Header
         activeTab={activeTab}
+        lang={lang}
+        onChangeLang={setLang}
         onNavClick={(tab) => {
           setActiveTab(tab);
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -127,6 +153,7 @@ export const App: React.FC = () => {
 
       {activeTab === 'analyze' && (
         <Hero
+          lang={lang}
           onBeginClick={handleBeginAnalysis}
           onStudyClick={() => handleOpenStudy('text')}
           onOpenLiveWire={() => {
@@ -152,10 +179,12 @@ export const App: React.FC = () => {
           <ForensicShowcase onSelectModality={handleTryAnalyzeMode} />
         )}
 
-        <main ref={mainRef}>
+        <main ref={mainRef} className="scroll-mt-24">
           {activeTab === 'analyze' && (
             <RevealOnScroll>
               <AnalyzeTab
+                lang={lang}
+                onChangeLang={setLang}
                 initialText={injectedClaim}
                 initialMode={preferredAnalyzeMode}
                 autoAnalyzeNonce={autoAnalyzeNonce}
@@ -211,7 +240,20 @@ export const App: React.FC = () => {
         }}
       />
 
+      <ScrollToTopButton />
+
       <PrivacyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+
+      <ShareReportModal
+        card={openedSharedCard}
+        lang={lang}
+        onClose={() => {
+          setOpenedSharedCard(null);
+          if (window.location.search.includes('report=')) {
+            window.history.replaceState({}, '', window.location.pathname);
+          }
+        }}
+      />
     </div>
   );
 };

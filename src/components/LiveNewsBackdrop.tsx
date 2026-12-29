@@ -76,14 +76,14 @@ export const LiveWireRibbon: React.FC<LiveWireRibbonProps> = ({
                   <span className="max-w-[340px] truncate">{story.title}</span>
                   <span
                     className={`font-mono-tabular text-[10px] ${
-                      story.pre_scan_label === 'Fake'
+                      story.pre_scan_label === 'Claim contradicted'
                         ? 'text-rose-400'
-                        : story.pre_scan_label === 'Misleading'
-                          ? 'text-amber-300'
-                          : 'text-emerald-400'
+                        : story.pre_scan_label === 'Claim supported'
+                          ? 'text-emerald-400'
+                          : 'text-amber-300'
                     }`}
                   >
-                    · {story.pre_scan_label === 'Real' ? 'Verified Wire' : story.pre_scan_label}
+                    · {story.source_category === 'Fact-Check Desk' ? 'Fact-Check' : story.pre_scan_label}
                   </span>
                 </button>
               ))}
@@ -100,7 +100,7 @@ export const LiveWireRibbon: React.FC<LiveWireRibbonProps> = ({
             type="button"
             onClick={onToggleAutoUpdate}
             aria-label={autoUpdate ? 'Pause live news updates' : 'Resume live news updates'}
-            className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-200 transition-colors hover:border-sky-500/60 hover:text-white"
+            className="btn-tactile btn-ghost-glow inline-flex h-7 w-7 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-200 hover:text-white"
           >
             {autoUpdate ? <Pause className="h-3 w-3" aria-hidden="true" /> : <Play className="h-3 w-3" aria-hidden="true" />}
           </button>
@@ -109,7 +109,7 @@ export const LiveWireRibbon: React.FC<LiveWireRibbonProps> = ({
             onClick={onRefreshNow}
             disabled={refreshing}
             aria-label="Refresh live news wire now"
-            className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-200 transition-colors hover:border-sky-500/60 hover:text-white disabled:opacity-50"
+            className="btn-tactile btn-ghost-glow inline-flex h-7 w-7 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-200 hover:text-white disabled:opacity-50"
           >
             <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>

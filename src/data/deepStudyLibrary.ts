@@ -154,6 +154,30 @@ export const OSINT_RESOURCE_DIRECTORY: Array<
     region: 'Global Registry',
   },
   {
+    name: 'Alt News',
+    category: 'Fact-Check Registry',
+    description: 'IFCN-accredited Indian fact-checking newsroom debunking viral WhatsApp forwards, Hindi/Marathi claims, and manipulated media.',
+    url: 'https://www.altnews.in/',
+    mediaTypes: ['text', 'image', 'video', 'url'],
+    region: 'India / Multilingual',
+  },
+  {
+    name: 'BOOM Fact Check',
+    category: 'Fact-Check Registry',
+    description: 'Independent digital journalism desk verifying viral forwards, financial scams, and AI deepfakes in English, Hindi, and regional languages.',
+    url: 'https://www.boomlive.in/fact-check',
+    mediaTypes: ['text', 'image', 'video', 'audio', 'url'],
+    region: 'India / Global',
+  },
+  {
+    name: 'Google Lens Reverse Image Search',
+    category: 'OSINT Tool',
+    description: 'Visual similarity search to trace recycled photos, screenshots, and video keyframes back to their original upload.',
+    url: 'https://lens.google.com/',
+    mediaTypes: ['image', 'video'],
+    region: 'Open Tool',
+  },
+  {
     name: 'Information Futures Lab Verification Handbook',
     category: 'Academic Reference',
     description: 'Peer-reviewed newsroom curriculum covering lateral reading, eyewitness media verification, and synthetic audio audits.',
@@ -556,7 +580,7 @@ export const FORENSIC_QUIZ_CASES: ForensicQuizCase[] = [
     excerpt:
       '"URGENT!! A senior engineer who must remain anonymous just leaked internal memos proving city tap water will be shut off for 14 days starting Friday! Media is hiding this — forward to every family group BEFORE IT IS DELETED!"',
     metadataHint: 'Source: Forwarded many times on encrypted chat · No linked municipal notice',
-    correctVerdict: 'Fake',
+    correctVerdict: 'Claim contradicted',
     explanation:
       'Combines four high-confidence manipulation markers: vague anonymous authority, fear-based urgency, censorship conspiracy framing, and explicit circulation pressure with zero link to any municipal utility notice.',
     signalsToNotice: ['Vague Authority ("anonymous senior engineer")', 'Urgency / Suppression ("BEFORE IT IS DELETED")', 'Zero primary utility citation'],
@@ -568,7 +592,7 @@ export const FORENSIC_QUIZ_CASES: ForensicQuizCase[] = [
     excerpt:
       '"FRANKFURT (Reuters) — Euro zone inflation eased to 2.4% year-on-year in November according to preliminary Eurostat estimates published Tuesday, matching median forecasts in a survey of 38 economists."',
     metadataHint: 'Source: Accredited wire format · Specific statistical agency & survey count',
-    correctVerdict: 'Real',
+    correctVerdict: 'Claim supported',
     explanation:
       'Exhibits standard wire-service attribution (named statistical agency Eurostat, concrete dateline, calibrated "preliminary estimates" hedging, and verifiable quantitative baseline).',
     signalsToNotice: ['Named institutional source (Eurostat)', 'Calibrated hedging ("preliminary estimates")', 'Verifiable numerical specificity'],
@@ -580,22 +604,22 @@ export const FORENSIC_QUIZ_CASES: ForensicQuizCase[] = [
     excerpt:
       'A dramatic photograph of a submerged subway station goes viral during a coastal storm. ELA compression looks completely uniform, shadows are physically consistent, and EXIF is stripped — but TinEye returns an identical match from 2016 in another city.',
     metadataHint: 'ELA Score: 18% (Uniform) · Reverse Image Match: Indexed Oct 2016',
-    correctVerdict: 'Misleading',
+    correctVerdict: 'Claim contradicted',
     explanation:
-      'This is a classic "cheapfake" (out-of-context recycled photograph). The pixels themselves are authentic, which is why ELA is low, yet the claim is misleading because the photo depicts an unrelated 2016 flood.',
-    signalsToNotice: ['Authentic pixels do not guarantee authentic context', 'Reverse image search overrides clean ELA', 'Check earliest indexed date'],
+      'This is a classic "cheapfake" (out-of-context recycled photograph). The pixels themselves are real, which is why ELA is low, yet the claim is contradicted because reverse image search proves the photo depicts a 2016 flood.',
+    signalsToNotice: ['Authentic pixels do not guarantee a true caption', 'Reverse image search overrides clean ELA', 'Check earliest indexed date'],
   },
   {
     id: 'quiz-4',
-    mediaType: 'url',
-    headline: 'Lookalike Domain Breaking Alert',
+    mediaType: 'image',
+    headline: 'AI Graphic Carrying Content Credentials',
     excerpt:
-      'URL submitted: "https://reuters.com.global-breaking-alerts.xyz/secret-banking-freeze-exposed" — Page displays a cloned Reuters navigation bar and asks readers to share urgently.',
-    metadataHint: 'Root host: global-breaking-alerts.xyz · Domain registered 4 days ago',
-    correctVerdict: 'Fake',
+      'A viral infographic image includes a C2PA manifest naming OpenAI gpt-image-1 and trainedAlgorithmicMedia in its assertions.',
+    metadataHint: 'C2PA Assertion: trainedAlgorithmicMedia · Issuer: OpenAI gpt-image-1',
+    correctVerdict: 'Likely AI-generated',
     explanation:
-      'Classic subdomain spoofing ("reuters.com" is merely a subdomain of "global-breaking-alerts.xyz") paired with a high-risk disposable TLD, newly registered domain age, and sensational URL slug.',
-    signalsToNotice: ['Subdomain spoofing', 'Disposable .xyz TLD registered 4 days ago', 'Sensational slug vocabulary'],
+      'Honest Content Credentials (C2PA) do not make an image authentic — you must inspect what the manifest declares about origin. Here it explicitly discloses AI generation.',
+    signalsToNotice: ['Inspect C2PA origin assertion', 'Honest AI credentials mean Likely AI-generated', 'Still check whether any text claim is true separately'],
   },
   {
     id: 'quiz-5',
@@ -604,22 +628,22 @@ export const FORENSIC_QUIZ_CASES: ForensicQuizCase[] = [
     excerpt:
       'A 30-second audio clip claims to capture a bank CEO predicting imminent collapse. Waveform inspection shows dead digital silence (-96 dB) between every clause, no audible breath intakes, and metallic smoothing above 7 kHz.',
     metadataHint: 'Silence Floor Uniformity: 91% · High-Frequency Roll-off: Synthetic vocoder pattern',
-    correctVerdict: 'Fake',
+    correctVerdict: 'Likely AI-generated',
     explanation:
       'Authentic covert phone recordings carry continuous room ambiance, microphone hiss, and irregular breathing. Uniform digital silence floors paired with upper-band vocoder smoothing strongly indicate neural TTS voice cloning.',
     signalsToNotice: ['Zero-noise digital silence gaps', 'Absence of physiological breathing', 'High-frequency vocoder smearing'],
   },
   {
     id: 'quiz-6',
-    mediaType: 'video',
-    headline: 'Trimmed Parliamentary Floor Clip',
+    mediaType: 'image',
+    headline: 'WhatsApp Forwarded Photo With Stripped Metadata',
     excerpt:
-      'A 9-second vertical video clip shows a lawmaker saying "We should raise taxes on every household immediately." Full parliamentary archive reveals the full sentence began: "Opponents falsely claim that we should raise taxes on every household immediately."',
-    metadataHint: 'Frame ELA: Low · Temporal Splice: Abrupt opening cut mid-clause',
-    correctVerdict: 'Misleading',
+      'A forwarded photo has no EXIF camera header and no C2PA signature because WhatsApp strips metadata automatically on upload. No reverse-search match or watermark is found.',
+    metadataHint: 'EXIF: Stripped by messaging app · C2PA: None · Reverse Search: No prior match',
+    correctVerdict: 'Not enough evidence',
     explanation:
-      'Deceptive selective editing (cheapfake) requires no deepfake software — trimming three introductory words completely reverses the speaker\'s real position. Checking the full broadcast transcript immediately exposes the manipulation.',
-    signalsToNotice: ['Abrupt mid-clause start', 'Verify against full unedited broadcast/transcript', 'No deepfake artifacts needed to invert meaning'],
+      'Missing metadata or a missing watermark proves nothing — never let it count toward "real" or "fake." Treat the image as Not enough evidence until corroborated by independent sources.',
+    signalsToNotice: ['Messaging apps strip EXIF by default', 'Missing watermark never proves authenticity', 'Corroborate through independent reporting'],
   },
 ];
 
@@ -631,12 +655,13 @@ export function buildContextualDeepStudy(
   const guide = MEDIA_STUDY_GUIDES[mediaType];
 
   const verdictHeadlineMap: Record<VerdictLabel, string> = {
-    Fake: `High manipulation risk detected in this ${mediaType} submission — verify provenance before trusting or sharing.`,
-    Misleading: `Mixed or inconclusive forensic signals in this ${mediaType} submission — independent context verification is essential.`,
-    Real: `Signals align with authentic ${mediaType} reporting standards — confirm primary source context for high-stakes claims.`,
+    'Origin confirmed': `Signed capture credentials were verified for this ${mediaType} — still verify any caption or claim separately.`,
+    'Likely AI-generated': `Synthetic origin credentials or strong manipulation signals were detected in this ${mediaType} — check provenance and context before sharing.`,
+    'Claim contradicted': `High-risk scam patterns or independent sources dispute this ${mediaType} claim — pause and verify through official channels.`,
+    'Claim supported': `Independent reliable sources align with this ${mediaType} claim — review the cited references below.`,
+    'Not enough evidence': `Available signals for this ${mediaType} are weak, incomplete, or unproven — run Live Evidence Claim Check or Reverse Image Search.`,
   };
 
-  // Clone and enrich resource links with direct pre-filled lookup links when relevant
   const resources: VerificationResourceLink[] = guide.recommendedTools.map((tool) => ({ ...tool }));
 
   if ((mediaType === 'text' || mediaType === 'url') && context?.queryText) {

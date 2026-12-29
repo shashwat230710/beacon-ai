@@ -351,7 +351,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({
                 02. Interactive Diagnostic Exercise
               </p>
               <h3 className="font-editorial mt-1 text-2xl font-bold text-slate-50">
-                Media Verification Lab: Judge Fake, Misleading, or Real
+                Media Verification Lab: Judge Origin &amp; Evidence Verdicts
               </h3>
               <p className="mt-1 text-sm text-slate-300">
                 Evaluate six realistic newsroom scenarios across text, photo, video, audio, and URLs to sharpen your verification instincts.
@@ -430,7 +430,14 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({
 
                   <div className="mt-4 border-t border-slate-800 pt-4">
                     <div className="flex flex-wrap gap-2">
-                      {(['Fake', 'Misleading', 'Real'] as VerdictLabel[]).map((option) => {
+                      {(
+                        [
+                          'Claim contradicted',
+                          'Claim supported',
+                          'Likely AI-generated',
+                          'Not enough evidence',
+                        ] as VerdictLabel[]
+                      ).map((option) => {
                         const selected = chosen === option;
                         return (
                           <button
@@ -440,13 +447,15 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({
                               setQuizAnswers((prev) => ({ ...prev, [item.id]: option }))
                             }
                             aria-pressed={selected}
-                            className={`min-h-[38px] flex-1 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                            className={`btn-tactile min-h-[38px] flex-1 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors duration-150 ${
                               selected
-                                ? option === 'Real'
+                                ? option === 'Claim supported'
                                   ? 'border-emerald-500 bg-emerald-600 text-white'
-                                  : option === 'Misleading'
-                                    ? 'border-amber-500 bg-amber-600 text-white'
-                                    : 'border-rose-500 bg-rose-600 text-white'
+                                  : option === 'Likely AI-generated'
+                                    ? 'border-violet-500 bg-violet-600 text-white'
+                                    : option === 'Not enough evidence'
+                                      ? 'border-amber-500 bg-amber-600 text-white'
+                                      : 'border-rose-500 bg-rose-600 text-white'
                                 : 'border-slate-700 bg-[#0b1120] text-slate-200 hover:border-slate-500 hover:text-white'
                             }`}
                           >

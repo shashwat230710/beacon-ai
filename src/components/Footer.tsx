@@ -17,14 +17,14 @@ export const Footer: React.FC<FooterProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-editorial text-sm font-bold text-slate-100">Becon AI</span>
           <span aria-hidden="true">·</span>
-          <span>Multi-Modal Misinformation &amp; Media Forensics</span>
+          <span>Two-Question Verification Assistant: AI Origin &amp; Claim Truth</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-4">
           <button
             type="button"
             onClick={onOpenStudy}
-            className="bg-transparent p-0 text-xs font-medium text-slate-300 transition-colors hover:text-sky-400"
+            className="btn-tactile bg-transparent p-0 text-xs font-medium text-slate-300 transition-colors hover:text-sky-400"
           >
             Verification Guides
           </button>
@@ -32,17 +32,17 @@ export const Footer: React.FC<FooterProps> = ({
           <button
             type="button"
             onClick={onOpenBenchmarks}
-            className="bg-transparent p-0 text-xs font-medium text-slate-300 transition-colors hover:text-sky-400"
+            className="btn-tactile bg-transparent p-0 text-xs font-medium text-slate-300 transition-colors hover:text-sky-400"
           >
-            Methodology &amp; Benchmarks
+            Reproducible Eval Suite
           </button>
           <span aria-hidden="true">·</span>
           <button
             type="button"
             onClick={onOpenPrivacy}
-            className="bg-transparent p-0 text-xs font-medium text-slate-300 transition-colors hover:text-sky-400"
+            className="btn-tactile bg-transparent p-0 text-xs font-medium text-slate-300 transition-colors hover:text-sky-400"
           >
-            Privacy &amp; Data Handling
+            Privacy &amp; Upload Consent
           </button>
         </div>
       </div>
